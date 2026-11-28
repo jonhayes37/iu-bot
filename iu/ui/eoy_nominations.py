@@ -174,7 +174,7 @@ class Top25Button(discord.ui.DynamicItem[discord.ui.Button], template=r"btn_top2
 
     def __init__(self, year: int):
         super().__init__(discord.ui.Button(
-            label=f"Submit {year} Top 25 Songs", style=discord.ButtonStyle.primary,
+            label=f"Top 25 Songs of {year}", style=discord.ButtonStyle.primary,
             custom_id=f"btn_top25_{year}", emoji="🎵"))
         self.year = year
 
