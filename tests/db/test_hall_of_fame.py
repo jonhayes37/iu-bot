@@ -67,10 +67,10 @@ class TestFinalNominees:
     def test_none_set_yet(self):
         assert get_official_hof_nominees(2026) == []
 
-    def test_the_list_comes_back_sorted(self):
+    def test_the_list_comes_back_alphabetical_ignoring_case(self):
         set_hof_final_nominees(2026, ["IU", "BTS", "Big Bang"])
 
-        assert get_official_hof_nominees(2026) == ["BTS", "Big Bang", "IU"]
+        assert get_official_hof_nominees(2026) == ["Big Bang", "BTS", "IU"]
 
     def test_setting_again_replaces_the_list(self):
         set_hof_final_nominees(2026, ["IU", "BTS"])

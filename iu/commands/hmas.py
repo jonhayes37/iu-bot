@@ -88,15 +88,15 @@ async def hma_nomination_export(interaction: discord.Interaction, year: int = No
 @discord.app_commands.command(name='hma-set-nominees', description="[Admin] Set the nominees for an award category.")
 @discord.app_commands.describe(
     category_id="The category (start typing its name or ID, e.g. 'soty')",
-    nominees_pipe="Pipe-separated list of nominees (e.g., 'IVE - HEYA | aespa - Supernova')"
+    nominees="Pipe-separated list of nominees (e.g., 'IVE - HEYA | aespa - Supernova')"
 )
 @discord.app_commands.autocomplete(category_id=active_category_autocomplete)
 @admin_only
-async def hma_set_nominees(interaction: discord.Interaction, category_id: str, nominees_pipe: str):
+async def hma_set_nominees(interaction: discord.Interaction, category_id: str, nominees: str):
     await interaction.response.defer(ephemeral=True)
 
     # Split by the pipe character and strip whitespace from both ends of each nominee
-    nominees = [n.strip() for n in nominees_pipe.split('|') if n.strip()]
+    nominees = [n.strip() for n in nominees.split('|') if n.strip()]
 
     if not nominees:
         await interaction.followup.send("❌ No valid nominees found. Check your formatting.")

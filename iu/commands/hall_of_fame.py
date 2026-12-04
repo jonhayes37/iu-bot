@@ -13,14 +13,14 @@ MAX_INDUCTEE_NAME_LENGTH = 100
 @discord.app_commands.command(name='hall-of-fame-set-nominees',
                               description="[Admin] Set the shortlist of nominees for the Hall of Fame.")
 @discord.app_commands.describe(
-    nominees_pipe="Pipe-separated list of nominees (e.g., 'BTS | Girls Generation | Seventeen')"
+    nominees="Pipe-separated list of nominees (e.g., 'BTS | Girls Generation | Seventeen')"
 )
 @admin_only
-async def hall_of_fame_set_nominees(interaction: discord.Interaction, nominees_pipe: str):
+async def hall_of_fame_set_nominees(interaction: discord.Interaction, nominees: str):
     await interaction.response.defer(ephemeral=True)
 
     # Split by the pipe character and strip whitespace
-    nominees = [n.strip() for n in nominees_pipe.split('|') if n.strip()]
+    nominees = [n.strip() for n in nominees.split('|') if n.strip()]
     if not nominees:
         await interaction.followup.send("❌ No valid nominees found. Check your formatting.")
         return

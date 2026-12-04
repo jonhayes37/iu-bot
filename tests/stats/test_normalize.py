@@ -15,6 +15,7 @@ from stats.common.normalize import Names, artist_key, display_artist, norm_key, 
     ("SKZ", "Stray Kids"),
     ("i-dle", "(G)I-DLE"),
     ("Zerobaseone", "ZB1"),
+    ("SNSD", "Girls' Generation"),
 ])
 def test_the_same_artist_however_it_was_typed(a, b):
     assert artist_key(a) == artist_key(b)

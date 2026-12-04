@@ -249,8 +249,8 @@ top of the file for a tiebreaker.
 | `/export-end-of-year-nominations` | Admin | Exports the Top 25 lists, honourable mentions and Hall of Fame nominations |
 | `/hma-nomination-export [year]` | Admin | Exports the HMA nominations, grouped by category |
 | `/hma-suggestions-export` | Admin | Exports the category suggestions |
-| `/hma-set-nominees category_id nominees_pipe` | Admin | Sets the finalists for an active HMA category (the category is suggested as you type) (separated by `\|`): 3 to 25, each up to 100 characters, so the ballot menus can show them |
-| `/hall-of-fame-set-nominees nominees_pipe` | Admin | Sets the Hall of Fame finalists (separated by `\|`): 3 to 25, each up to 100 characters |
+| `/hma-set-nominees category_id nominees` | Admin | Sets the finalists for an active HMA category (the category is suggested as you type) (separated by `\|`): 3 to 25, each up to 100 characters, so the ballot menus can show them |
+| `/hall-of-fame-set-nominees nominees` | Admin | Sets the Hall of Fame finalists (separated by `\|`): 3 to 25, each up to 100 characters |
 | `/add-hall-of-famer name` | Admin | Inducts someone into the Hall of Fame for the current calendar year (so run it before January 1). The Hall of Fame nomination form lists everyone inducted so far, so members don't nominate them again |
 | `/add-lifetime-achiever name` | Admin | Gives someone the lifetime achievement award for the current calendar year (so run it before January 1) |
 | `/add-hma-category category_id family name` | Admin | Adds an HMA category (or restores a removed one with that ID). The ID is lowercase letters, numbers and `_`; the name is up to 45 characters (the most a form box's title shows) |

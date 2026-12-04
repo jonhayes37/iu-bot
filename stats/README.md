@@ -14,6 +14,8 @@ with the chart for the Top 100 and the Top 15 So Far.
 | Taste connections, mid-year | the same file | `uv run python -m stats.connections mid_year stats/data/mid_year/mid_year_2026_stats.txt` |
 | All-Time Top 15 | `/export-lists <event_id>` | `uv run python -m stats.ranked_lists all_time stats/data/all_time/all_time_2026_stats.txt` |
 | What Are You Listening To | `/export-lists <event_id>` | `uv run python -m stats.waylt stats/data/waylt/waylt_2026_10_stats.txt` |
+| HMA nominees (choosing them) | `/hma-nomination-export` → `<year>_hma_nominations.txt` | `uv run python -m stats.hma_nominations stats/data/hma/2026_hma_nominations.txt` |
+| Hall of Fame nominees (choosing them) | `/export-end-of-year-nominations` → `hall_of_fame_<year>.txt` | `uv run python -m stats.hall_of_fame stats/data/hhof/hall_of_fame_2026.txt` |
 | What Are You Listening To, all time | the old spreadsheet (`.csv`) and/or every `/export-lists` file, oldest first | `uv run python -m stats.waylt_all_time Picks.csv stats/data/waylt/*_stats.txt` |
 
 The HMA and Hall of Fame results come from `/end-of-year-results` in Discord.
@@ -57,6 +59,33 @@ the stats don't read them.
 - **Chains** (What Are You Listening To) link members whose lists share a song, each by a different
   song, to give the video an order. The search tries every arrangement, which is quick for the ~20
   lists a video gets.
+
+## HMA nominations
+
+`stats.hma_nominations` tallies `/hma-nomination-export` to help choose each category's nominees. Each
+nominee counts once per member who nominated it, with names matched as in **How it counts**, and
+`IVE - Bang Bang`, `IVE // Bang Bang` and `IVE Bang Bang` count as the same entry. Links are left out of the
+names, and in the cover categories two nominations linking the same YouTube video count as one nominee
+(the video ID is found with a copy of `YT_REGEX` from `iu/services/youtube.py`).
+
+Nominees with 2 or more nominations are ranked, with a divider where the category's aim is reached (Daesang
+15, at least 13; Bonsang and Fun 10, at least 7; `TARGETS` in the script). **Nominees with one nomination are
+listed separately, A to Z**, because a ranking says nothing about them. The summary gives each category's
+status: `ranked`, `ranked, tie at cut`, `pick N of M singles` (the ranking runs out before the aim, so N
+spots are your call), or `short by N` (fewer different nominees than the minimum).
+
+**Data notes** lists the spellings it counted as one nominee, nominees counted separately that look alike
+(merge those by hand if they're the same), nominees counted as one but linked to different videos, and anything a member nominated twice. The example file in
+`stats/data/hma/` is made up.
+
+## Hall of Fame nominations
+
+`stats.hall_of_fame` ranks the Hall of Fame nominations by how many members nominated each one, with names
+matched as in **How it counts**. A line can hold several nominees separated by commas. As in the HMA tally,
+nominees with one nomination are listed separately, A to Z. **Data notes** lists anyone already inducted
+(read from the seeded inductees in `iu/db/schema/hall_of_fame.sql`, so inductees added later with
+`/add-hall-of-famer` aren't known), spellings counted as one, and names that look alike or contain one
+another (`Beast/Highlight` and `Highlight`).
 
 ## Taste connections
 
@@ -104,6 +133,8 @@ ways still counts as shared.
 | Module | What it does |
 | --- | --- |
 | `ranked_lists.py` | The Top 100, Top 15 So Far and All-Time Top 15 reports. `FORMATS` sets each video's picks, honourable mentions, cutoff and chart |
+| `hma_nominations.py` | The HMA nominations tally |
+| `hall_of_fame.py` | The Hall of Fame nominations ranking |
 | `waylt.py`, `waylt_all_time.py` | The What Are You Listening To reports |
 | `common/parsing.py` | Reads the export files |
 | `common/normalize.py` | Matches names; `ARTIST_ALIASES` |

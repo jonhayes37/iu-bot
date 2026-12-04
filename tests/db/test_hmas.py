@@ -141,10 +141,10 @@ class TestFinalNominees:
     def test_none_yet(self):
         assert get_hma_final_nominees(2026, "soty") == []
 
-    def test_set_says_it_worked_and_they_come_back_sorted(self):
+    def test_set_says_it_worked_and_they_come_back_alphabetical_ignoring_case(self):
         assert set_final_nominees(2026, "soty", ["IVE - HEYA", "aespa - Supernova", "BTS - Dynamite"]) is True
 
-        assert get_hma_final_nominees(2026, "soty") == ["BTS - Dynamite", "IVE - HEYA", "aespa - Supernova"]
+        assert get_hma_final_nominees(2026, "soty") == ["aespa - Supernova", "BTS - Dynamite", "IVE - HEYA"]
 
     def test_setting_again_replaces_the_list(self):
         set_final_nominees(2026, "soty", ["A", "B"])

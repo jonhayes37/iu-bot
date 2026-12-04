@@ -206,7 +206,7 @@ def get_hma_final_nominees(award_year: int, category_id: str) -> list[str]:
         cursor.execute("""
             SELECT nominee_name FROM hma_final_nominees
             WHERE category_id = ? AND award_year = ?
-            ORDER BY nominee_name
+            ORDER BY nominee_name COLLATE NOCASE
         """, (category_id, award_year))
         return [row[0] for row in cursor.fetchall()]
 

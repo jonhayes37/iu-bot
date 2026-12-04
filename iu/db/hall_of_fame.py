@@ -71,7 +71,7 @@ def get_official_hof_nominees(award_year: int) -> list[str]:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT nominee_name FROM hof_official_nominees
-            WHERE award_year = ? ORDER BY nominee_name
+            WHERE award_year = ? ORDER BY nominee_name COLLATE NOCASE
         """, (award_year,))
         return [row[0] for row in cursor.fetchall()]
 

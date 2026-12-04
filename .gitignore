@@ -23,3 +23,4 @@ requirements-audit.txt
 
 # stats/ reports and charts
 stats/output/
+stats/data/
