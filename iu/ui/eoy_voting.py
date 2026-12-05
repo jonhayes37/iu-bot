@@ -22,7 +22,7 @@ class HallOfFameVoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r
 
     def __init__(self, year: int):
         super().__init__(discord.ui.Button(
-            label=f"{year} HallyU Hall of Fame", style=discord.ButtonStyle.success,
+            label=f"{year} HallyU Hall of Fame", style=discord.ButtonStyle.primary,
             custom_id=f"btn_vote_hof_{year}", emoji="🏛️"))
         self.year = year
 

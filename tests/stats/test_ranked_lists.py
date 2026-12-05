@@ -130,3 +130,51 @@ def test_the_sample_exports_are_read_without_problems(fmt, path, tmp_path):
     text = RankedListReport(FORMATS[fmt], SAMPLES / path, random.Random(0).randrange(100)).build(tmp_path).text()
 
     assert "Couldn't find a clear spot" not in text
+
+
+class TestChecksAndRawListings:
+    """The sections at the end of the report for finding typos and mismatched picks."""
+
+    LISTS = [("J", ["IVE // Odd", "Hearts2Hearts // RUDE!", "tripleS // Sad Girls Schemin"]),
+             ("S", ["Gaeul // Odd", "Heart2Hearts // RUDE!", "tripleS // Sad Girl Schemin"]),
+             ("A", ["IVE // BANG BANG", "Jiwon // Call Me Up", "Huh Jiwon // Call Me Up"])]
+
+    def report(self, list_file, tmp_path):
+        return build(TOP_3, list_file(export(*self.LISTS), name="top_3_2026.txt"), tmp_path)
+
+    def test_the_same_title_under_different_artists_is_flagged(self, list_file, tmp_path):
+        text = section(self.report(list_file, tmp_path), "Check: same title under different artists")
+
+        assert "IVE // Odd (1), Gaeul // Odd (1)" in text
+        assert "Jiwon // Call Me Up (1), Huh Jiwon // Call Me Up (1)" in text
+
+    def test_similar_artist_names_are_flagged(self, list_file, tmp_path):
+        text = section(self.report(list_file, tmp_path), "Check: similar artist names")
+
+        assert "Heart2Hearts (1)  <>  Hearts2Hearts (1)" in text
+        assert "Huh Jiwon (1)  <>  Jiwon (1)" in text
+        assert "IVE" not in text
+
+    def test_similar_titles_by_one_artist_are_flagged(self, list_file, tmp_path):
+        text = section(self.report(list_file, tmp_path), "Check: similar titles by one artist")
+
+        assert "tripleS // Sad Girls Schemin (1), tripleS // Sad Girl Schemin (1)" in text
+
+    def test_nothing_to_flag_says_so(self, list_file, tmp_path):
+        path = list_file(export(("J", ["A // One", "B // Two", "C // Three"])), name="top_3_2026.txt")
+
+        text = build(TOP_3, path, tmp_path)
+
+        for title in ("Check: same title under different artists", "Check: similar artist names",
+                      "Check: similar titles by one artist"):
+            assert section(text, title).endswith("(none)")
+
+    def test_every_artist_and_song_is_listed_including_single_picks(self, list_file, tmp_path):
+        text = self.report(list_file, tmp_path)
+
+        by_songs = section(text, "Raw: every artist by unique songs")
+        assert "IVE" in by_songs and "BANG BANG (1), Odd (1)" in by_songs
+        assert "Gaeul // Odd" in section(text, "Raw: every song by picks")
+        rows = [r for r in table_rows(section(text, "Raw: every artist by total picks")) if not r[0].startswith("-")]
+        assert rows[0] == ["Artist", "Picks", "Songs", "Members"]
+        assert rows[1][:2] == ["IVE", "2"]

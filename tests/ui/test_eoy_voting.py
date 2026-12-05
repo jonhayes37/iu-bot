@@ -60,7 +60,7 @@ class TestHallOfFameVoteButton:
         assert reply.ephemeral
         view = reply.kwargs["view"]
         assert isinstance(view, HoFVotingView)
-        assert [o.value for o in view.first_select.options] == sorted(NOMINEES)
+        assert [o.value for o in view.first_select.options] == sorted(NOMINEES, key=str.casefold)
 
     async def test_an_earlier_vote_is_preselected(self, interaction):
         set_hof_final_nominees(2026, NOMINEES)
@@ -104,6 +104,12 @@ async def test_the_voting_hub_holds_both_buttons_and_never_times_out():
 
     assert hub.timeout is None
     assert button_labels(hub) == ["2026 HallyU Hall of Fame", "2026 HallyU Music Awards"]
+
+
+async def test_both_voting_buttons_are_blue():
+    hub = EOYVotingHub(2026)
+
+    assert [child.item.style for child in hub.children] == [discord.ButtonStyle.primary] * 2
 
 
 class TestHoFVotingView:

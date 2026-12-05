@@ -21,7 +21,9 @@ from pathlib import Path
 from stats.common.parsing import ListFileError, load_lists
 from stats.common.plot import Dot, scatter_chart
 from stats.common.report import OUTPUT_DIR, Report, write_report
-from stats.common.sections import data_notes, most_picked_artists, most_picked_songs, most_songs_per_artist
+from stats.common.sections import (
+    data_notes, mismatch_checks, most_picked_artists, most_picked_songs, most_songs_per_artist, raw_listings
+)
 from stats.common.similarity import closest_lists, shared_by_position, shared_songs
 from stats.common.tally import Placing, Tallies, competition_ranks, rank_by_points, song_of, standing
 
@@ -94,6 +96,8 @@ class RankedListReport:
         if self.fmt.chart_title:
             self._chart(out_dir)
         self._data_notes()
+        mismatch_checks(self.report, self.tallies)
+        raw_listings(self.report, self.tallies)
         return self.report
 
     def _points_ranking(self):

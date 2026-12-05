@@ -50,6 +50,11 @@ the stats don't read them.
   places are marked `*`, and the report gives the seed: `--seed N` repeats the same draw. If the draw
   decides who makes the video (the Top 100 or Top 15 cutoff), **Data notes** says so and names the songs.
 - **The All-Time Top 15 ranks artists**, since few songs repeat on all-time lists.
+- **Checking the data:** the ranked-list reports end with checks and raw listings for finding typos and
+  mismatched picks. The checks list one title under different artists (`IVE // Odd` and `Gaeul // Odd`),
+  artist names that look alike or contain one another (`Jiwon` and `Huh Jiwon`), and titles by one artist that
+  look alike. The raw listings give every artist with all their songs, every song by picks, and every
+  artist by total picks, including anything picked once.
 - **Names** are matched however they were typed: capitals, spacing, punctuation, curly quotes,
   `feat.` credits, a trailing `(Eng. Ver.)` and nicknames (`SKZ`, `i-dle`, ...). Each is shown in its
   most common spelling. Spellings merged beyond capitals are listed under **Data notes**; add new
