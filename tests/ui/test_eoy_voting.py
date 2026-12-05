@@ -13,7 +13,7 @@ from ui.eoy_voting import (
     EOYVotingHub, HallOfFameVoteButton, HMABallotView, HMACategoryDropdown, HMACategorySelectView, HMAVoteButton,
     HoFVotingView
 )
-from testsupport.ui import button_labels, choose, match_custom_id
+from testsupport.ui import button_labels, choose, match_custom_id, rank
 
 NOMINEES = ["BTS", "IU", "EXO", "Big Bang"]
 CATEGORY_LIST_MESSAGE = "**HallyU Music Awards Ballot**\nCategories marked with ⏰ need your vote. ✅ are completed!"
@@ -69,7 +69,7 @@ class TestHallOfFameVoteButton:
         await HallOfFameVoteButton(2026).callback(interaction)
 
         view = interaction.sent[0].kwargs["view"]
-        assert [(v.def1, v.def2, v.def3) for v in [view]] == [("IU", "BTS", "EXO")]
+        assert view.choices == ["IU", "BTS", "EXO"]
 
     async def test_a_database_failure_is_reported(self, interaction, execute):
         execute(Database.HALL_OF_FAME, "DROP TABLE hof_official_nominees")
@@ -112,51 +112,96 @@ async def test_both_voting_buttons_are_blue():
     assert [child.item.style for child in hub.children] == [discord.ButtonStyle.primary] * 2
 
 
-class TestHoFVotingView:
-    """The three-choice Hall of Fame ballot."""
+def _offered(view):
+    """The nominees each menu offers, 1st to 3rd."""
+    return [[o.value for o in select.options] for select in _selects(view)]
 
-    async def test_offers_the_nominees_in_all_three_menus_with_no_default_for_a_new_voter(self):
-        view = HoFVotingView(2026, NOMINEES)
 
-        for select in _selects(view):
-            assert [o.value for o in select.options] == NOMINEES
-            assert not any(o.default for o in select.options)
+def _defaults(view):
+    return [[o.value for o in select.options if o.default] for select in _selects(view)]
+
+
+EARLIER = {"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"}
+
+
+class TestRankedMenus:
+    """Both ballots: a nominee chosen in one menu is taken out of the other two."""
+
+    @pytest.fixture(name="ballot", params=["hof", "hma"])
+    def _ballot(self, request):
+        def make(existing=None, nominees=None):
+            nominees = nominees or NOMINEES
+            if request.param == "hof":
+                return HoFVotingView(2026, nominees, existing)
+            return HMABallotView(2026, 5, "soty", "Song of the Year", nominees, existing)
+        return make
+
+    async def test_a_new_voter_is_offered_every_nominee_in_every_menu_with_nothing_chosen(self, ballot):
+        view = ballot()
+
+        assert _offered(view) == [NOMINEES] * 3
+        assert _defaults(view) == [[], [], []]
         assert [s.placeholder for s in _selects(view)] == [
             "🥇 1st Choice (3 Points)", "🥈 2nd Choice (2 Points)", "🥉 3rd Choice (1 Point)"]
 
-    async def test_an_earlier_vote_is_the_default_in_each_menu(self):
-        view = HoFVotingView(2026, NOMINEES, {"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"})
-
-        defaults = [[o.value for o in s.options if o.default] for s in _selects(view)]
-
-        assert defaults == [["IU"], ["BTS"], ["EXO"]]
-
-    async def test_choosing_in_a_menu_only_acknowledges_it(self, interaction):
-        view = HoFVotingView(2026, NOMINEES)
+    async def test_choosing_a_1st_place_takes_it_out_of_the_2nd_and_3rd_menus(self, ballot, interaction):
+        view = ballot()
+        choose(view.first_select, "IU")
 
         await view.first_select.callback(interaction)
 
-        interaction.response.defer.assert_awaited_once()
+        assert _offered(view) == [NOMINEES, ["BTS", "EXO", "Big Bang"], ["BTS", "EXO", "Big Bang"]]
+        assert _defaults(view) == [["IU"], [], []]
+        [reply] = interaction.sent
+        assert reply.via == "edit" and reply.kwargs["view"] is view
 
-    async def test_a_complete_ballot_is_saved_and_shown_back(self, interaction):
-        view = HoFVotingView(2026, NOMINEES)
-        choose(view.first_select, "IU")
-        choose(view.second_select, "BTS")
-        choose(view.third_select, "EXO")
+    async def test_each_menu_offers_only_what_the_other_two_have_not_taken(self, ballot):
+        view = await rank(ballot(), "IU", "BTS", "EXO")
+
+        assert _offered(view) == [["IU", "Big Bang"], ["BTS", "Big Bang"], ["EXO", "Big Bang"]]
+        assert _defaults(view) == [["IU"], ["BTS"], ["EXO"]]
+
+    async def test_changing_a_choice_gives_the_old_one_back_to_the_other_menus(self, ballot):
+        view = await rank(ballot(), "IU", "BTS")
+
+        await rank(view, "EXO")
+
+        assert _offered(view)[1] == ["BTS", "IU", "Big Bang"]
+        assert _offered(view)[2] == ["IU", "Big Bang"]
+
+    async def test_an_earlier_vote_is_chosen_and_kept_apart_when_the_ballot_opens(self, ballot):
+        view = ballot(EARLIER)
+
+        assert view.choices == ["IU", "BTS", "EXO"]
+        assert _defaults(view) == [["IU"], ["BTS"], ["EXO"]]
+        assert _offered(view) == [["IU", "Big Bang"], ["BTS", "Big Bang"], ["EXO", "Big Bang"]]
+
+    async def test_an_earlier_choice_that_is_no_longer_a_nominee_must_be_made_again(self, ballot):
+        view = ballot(EARLIER, nominees=["IU", "BTS", "ZEROBASEONE", "Big Bang"])
+
+        assert view.choices == ["IU", "BTS", None]
+        assert _offered(view)[2] == ["ZEROBASEONE", "Big Bang"]
+
+
+class TestHoFVotingView:
+    """Submitting the three-choice Hall of Fame ballot."""
+
+    async def test_a_complete_ballot_is_saved_and_shown_back_in_place_of_the_instructions(self, interaction):
+        view = await rank(HoFVotingView(2026, NOMINEES), "IU", "BTS", "EXO")
 
         await view.btn_submit.callback(interaction)
 
-        assert get_user_hof_vote(2026, interaction.user.id) == {
-            "first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"}
+        assert get_user_hof_vote(2026, interaction.user.id) == EARLIER
         [reply] = interaction.sent
         assert reply.via == "edit" and reply.kwargs["view"] is None
+        assert reply.content == ("✅ **Your 2026 HallyU Hall of Fame ballot is saved!** To change it, press the "
+                                 "Hall of Fame button again before voting closes.")
         assert reply.embed.title == "🏛️ 2026 Hall of Fame Ballot Secured!"
         assert [(f.name, f.value) for f in reply.embed.fields] == [
             ("🥇 1st Choice", "IU"), ("🥈 2nd Choice", "BTS"), ("🥉 3rd Choice", "EXO")]
 
     async def test_an_incomplete_ballot_is_refused(self, interaction):
-        view = HoFVotingView(2026, NOMINEES)
-        choose(view.first_select, "IU")
+        view = await rank(HoFVotingView(2026, NOMINEES), "IU")
 
         await view.btn_submit.callback(interaction)
 
@@ -165,11 +210,10 @@ class TestHoFVotingView:
         assert reply.ephemeral
         assert get_user_hof_vote(2026, interaction.user.id) is None
 
-    async def test_voting_for_the_same_nominee_twice_is_refused(self, interaction):
+    async def test_voting_for_the_same_nominee_twice_is_still_refused(self, interaction):
+        # The menus prevent it, so this only guards against a stale menu
         view = HoFVotingView(2026, NOMINEES)
-        choose(view.first_select, "IU")
-        choose(view.second_select, "IU")
-        choose(view.third_select, "EXO")
+        view.choices = ["IU", "IU", "EXO"]
 
         await view.btn_submit.callback(interaction)
 
@@ -177,28 +221,16 @@ class TestHoFVotingView:
         assert get_user_hof_vote(2026, interaction.user.id) is None
 
     async def test_unchanged_menus_keep_the_earlier_choices(self, interaction):
-        # Only the 2nd choice is changed; the other two menus still show the earlier vote
-        view = HoFVotingView(2026, NOMINEES, {"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"})
-        choose(view.second_select, "Big Bang")
+        view = await rank(HoFVotingView(2026, NOMINEES, EARLIER), "IU", "Big Bang")
 
         await view.btn_submit.callback(interaction)
 
         assert get_user_hof_vote(2026, interaction.user.id) == {
             "first_choice": "IU", "second_choice": "Big Bang", "third_choice": "EXO"}
 
-    async def test_a_change_that_duplicates_an_earlier_choice_is_refused(self, interaction):
-        view = HoFVotingView(2026, NOMINEES, {"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"})
-        choose(view.second_select, "IU")
-
-        await view.btn_submit.callback(interaction)
-
-        assert "Invalid Ballot" in interaction.sent[0].content
-
     async def test_a_database_failure_is_reported_and_nothing_is_saved(self, interaction, execute):
         execute(Database.HALL_OF_FAME, "DROP TABLE hall_of_fame_votes")
-        view = HoFVotingView(2026, NOMINEES)
-        for select, name in zip(_selects(view), ("IU", "BTS", "EXO")):
-            choose(select, name)
+        view = await rank(HoFVotingView(2026, NOMINEES), "IU", "BTS", "EXO")
 
         with pytest.raises(Exception) as caught:
             await view.btn_submit.callback(interaction)
@@ -214,18 +246,11 @@ class TestHMABallotView:
     def _view(existing=None, user_id=5):
         return HMABallotView(2026, user_id, "soty", "Song of the Year", NOMINEES, existing)
 
-    async def test_offers_the_nominees_and_preselects_an_earlier_vote(self):
-        view = self._view({"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"})
-
-        assert [o.value for o in view.first_select.options] == NOMINEES
-        assert [[o.value for o in s.options if o.default] for s in _selects(view)] == [["IU"], ["BTS"], ["EXO"]]
-        assert button_labels(view) == ["Save Vote", "Back to Categories"]
+    async def test_has_save_and_back_buttons(self):
+        assert button_labels(self._view()) == ["Save Vote", "Back to Categories"]
 
     async def test_saving_stores_the_vote_and_returns_to_the_category_list(self, interaction):
-        view = self._view(user_id=interaction.user.id)
-        choose(view.first_select, "IU")
-        choose(view.second_select, "BTS")
-        choose(view.third_select, "EXO")
+        view = await rank(self._view(user_id=interaction.user.id), "IU", "BTS", "EXO")
 
         await view.btn_save.callback(interaction)
 
@@ -237,9 +262,7 @@ class TestHMABallotView:
         assert isinstance(reply.kwargs["view"], HMACategorySelectView)
 
     async def test_the_category_list_after_saving_shows_it_as_done(self, interaction):
-        view = self._view(user_id=interaction.user.id)
-        for select, name in zip(_selects(view), ("IU", "BTS", "EXO")):
-            choose(select, name)
+        view = await rank(self._view(user_id=interaction.user.id), "IU", "BTS", "EXO")
 
         await view.btn_save.callback(interaction)
 
@@ -248,18 +271,16 @@ class TestHMABallotView:
         assert options["aoty"] == "⏰"
 
     async def test_an_incomplete_vote_is_refused(self, interaction):
-        view = self._view()
-        choose(view.first_select, "IU")
+        view = await rank(self._view(), "IU")
 
         await view.btn_save.callback(interaction)
 
         assert interaction.sent[0].content == "❌ **Incomplete:** Select a 1st, 2nd, and 3rd choice."
         assert get_user_hma_votes(2026, interaction.user.id) == {}
 
-    async def test_a_duplicate_choice_is_refused(self, interaction):
+    async def test_a_duplicate_choice_is_still_refused(self, interaction):
         view = self._view()
-        for select, name in zip(_selects(view), ("IU", "IU", "EXO")):
-            choose(select, name)
+        view.choices = ["IU", "IU", "EXO"]
 
         await view.btn_save.callback(interaction)
 
@@ -267,8 +288,7 @@ class TestHMABallotView:
         assert get_user_hma_votes(2026, interaction.user.id) == {}
 
     async def test_unchanged_menus_keep_the_earlier_choices(self, interaction):
-        view = self._view({"first_choice": "IU", "second_choice": "BTS", "third_choice": "EXO"})
-        choose(view.third_select, "Big Bang")
+        view = await rank(self._view(EARLIER), "IU", "BTS", "Big Bang")
 
         await view.btn_save.callback(interaction)
 
@@ -276,9 +296,7 @@ class TestHMABallotView:
         assert (vote["first_choice"], vote["second_choice"], vote["third_choice"]) == ("IU", "BTS", "Big Bang")
 
     async def test_going_back_saves_nothing(self, interaction):
-        view = self._view()
-        for select, name in zip(_selects(view), ("IU", "BTS", "EXO")):
-            choose(select, name)
+        view = await rank(self._view(), "IU", "BTS", "EXO")
 
         await view.btn_back.callback(interaction)
 
@@ -286,11 +304,6 @@ class TestHMABallotView:
         assert reply.via == "edit" and reply.content == CATEGORY_LIST_MESSAGE
         assert isinstance(reply.kwargs["view"], HMACategorySelectView)
         assert get_user_hma_votes(2026, interaction.user.id) == {}
-
-    async def test_choosing_in_a_menu_only_acknowledges_it(self, interaction):
-        await self._view().first_select.callback(interaction)
-
-        interaction.response.defer.assert_awaited_once()
 
 
 class TestHMACategorySelectView:
@@ -384,7 +397,7 @@ class TestHMACategoryDropdown:
         await dropdown.callback(interaction)
 
         ballot = interaction.sent[0].kwargs["view"]
-        assert (ballot.def1, ballot.def2, ballot.def3) == ("B", "C", "D")
+        assert ballot.choices == ["B", "C", "D"]
 
 
 @pytest.mark.parametrize("make_view", [
@@ -410,11 +423,10 @@ class TestVotingInDecember:
 
         await HallOfFameVoteButton(2026).callback(interaction)
         view = interaction.sent[0].kwargs["view"]
-        for select, name in zip(_selects(view), ("IU", "BTS", "EXO")):
-            choose(select, name)
+        assert view.choices == [None, None, None]     # last year's ballot isn't offered
+        await rank(view, "IU", "BTS", "EXO")
         await view.btn_submit.callback(interaction)
 
-        assert (view.def1, view.def2, view.def3) == (None, None, None)     # last year's ballot isn't offered
         assert get_user_hof_vote(2026, interaction.user.id)["first_choice"] == "IU"
         assert get_user_hof_vote(2027, interaction.user.id) is None
 
@@ -425,9 +437,7 @@ class TestVotingInDecember:
         choose(dropdown, "soty")
 
         await dropdown.callback(interaction)
-        ballot = interaction.sent[0].kwargs["view"]
-        for select, name in zip(_selects(ballot), ("A", "B", "C")):
-            choose(select, name)
+        ballot = await rank(interaction.sent[0].kwargs["view"], "A", "B", "C")
         await ballot.btn_save.callback(interaction)
 
         assert get_user_hma_votes(2026, interaction.user.id)["soty"]["first_choice"] == "A"

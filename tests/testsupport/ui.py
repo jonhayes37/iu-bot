@@ -6,6 +6,8 @@ directly. Build views and modals inside an async test (they need a running event
 
 import discord
 
+from testsupport.fakes import make_interaction
+
 
 def fill(text_input: discord.ui.TextInput, value: str) -> None:
     """Types `value` into a modal's text box, as the user would before submitting."""
@@ -15,6 +17,17 @@ def fill(text_input: discord.ui.TextInput, value: str) -> None:
 def choose(select: discord.ui.Select, *values: str) -> None:
     """Picks options in a select menu, as the user would before pressing a button."""
     setattr(select, "_values", list(values))
+
+
+async def rank(ballot, *names: str):
+    """
+    Chooses `names` in a ranked ballot's menus (1st, 2nd, 3rd) one at a time, as the user would: each
+    choice runs the menu's callback, which redraws the menus. Returns the ballot.
+    """
+    for select, name in zip(ballot.selects, names):
+        choose(select, name)
+        await select.callback(make_interaction())
+    return ballot
 
 
 def match_custom_id(item_class: type[discord.ui.DynamicItem], custom_id: str):

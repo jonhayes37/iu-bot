@@ -1,4 +1,5 @@
 """UI elements for Phase 2: End of Year Voting."""
+import functools
 import logging
 
 import discord
@@ -15,6 +16,10 @@ logger = logging.getLogger('iu-bot')
 # click show "This interaction failed" and lose the vote. They are private (ephemeral) messages, and
 # each click on one is a new interaction, so they keep working for as long as the bot is running.
 BALLOT_TIMEOUT = None
+
+# Replaces "Select your top 3 choices below:" above the Hall of Fame ballot once it is submitted
+HOF_SAVED_MESSAGE = ("✅ **Your {year} HallyU Hall of Fame ballot is saved!** To change it, press the "
+                     "Hall of Fame button again before voting closes.")
 
 
 class HallOfFameVoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"btn_vote_hof_(?P<year>\d+)"):
@@ -88,64 +93,65 @@ class EOYVotingHub(discord.ui.View):
             self.add_item(button)
 
 
-class HoFVotingView(SafeView):
-    """The interactive ranked voting ballot for the Hall of Fame."""
-    def __init__(self, year: int, nominees: list[str], existing_vote: dict = None):
+# The three menus of a ranked ballot: the stored vote's key and the menu's placeholder
+PLACES = (("first_choice", "🥇 1st Choice (3 Points)"),
+          ("second_choice", "🥈 2nd Choice (2 Points)"),
+          ("third_choice", "🥉 3rd Choice (1 Point)"))
+
+
+class RankedBallot(SafeView):
+    """
+    Three menus for a 1st, 2nd and 3rd choice. A nominee chosen in one menu is taken out of the other two,
+    so nobody ranks the same nominee twice by accident: each choice redraws the menus. `choices` holds
+    what is chosen in each menu (None for nothing yet), starting from an earlier vote when editing.
+    """
+
+    def __init__(self, year: int, nominees: list[str], existing_vote: dict | None = None):
         super().__init__(timeout=BALLOT_TIMEOUT)
         self.year = year
+        self.nominees = nominees
+        earlier = existing_vote or {}
+        # An earlier choice that is no longer a nominee (renamed or dropped) has to be made again
+        self.choices = [earlier.get(key) if earlier.get(key) in nominees else None for key, _ in PLACES]
+        self.selects = [discord.ui.Select(placeholder=placeholder, row=row)
+                        for row, (_, placeholder) in enumerate(PLACES)]
+        self.first_select, self.second_select, self.third_select = self.selects
+        for place, select in enumerate(self.selects):
+            select.callback = functools.partial(self._choose, place)
+            self.add_item(select)
+        self._refresh_menus()
 
-        # Determine defaults if they are editing a previous vote
-        self.def1 = existing_vote['first_choice'] if existing_vote else None
-        self.def2 = existing_vote['second_choice'] if existing_vote else None
-        self.def3 = existing_vote['third_choice'] if existing_vote else None
+    def _refresh_menus(self):
+        for place, select in enumerate(self.selects):
+            taken = {choice for other, choice in enumerate(self.choices) if other != place}
+            select.options = [discord.SelectOption(label=name, value=name, default=name == self.choices[place])
+                              for name in self.nominees if name not in taken]
 
-        # Helper to build the options list and set the default selection
-        def build_options(default_val):
-            return [discord.SelectOption(label=name, value=name, default=name == default_val) for name in nominees]
+    async def _choose(self, place: int, interaction: discord.Interaction):
+        self.choices[place] = self.selects[place].values[0]
+        self._refresh_menus()
+        await interaction.response.edit_message(view=self)
 
-        self.first_select = discord.ui.Select(
-            placeholder="🥇 1st Choice (3 Points)",
-            options=build_options(self.def1), row=0
-        )
-        self.second_select = discord.ui.Select(
-            placeholder="🥈 2nd Choice (2 Points)",
-            options=build_options(self.def2), row=1
-        )
-        self.third_select = discord.ui.Select(
-            placeholder="🥉 3rd Choice (1 Point)",
-            options=build_options(self.def3), row=2
-        )
 
-        # Silent acknowledgment callback to prevent Discord from timing out the interaction
-        async def select_callback(interaction: discord.Interaction):
-            await interaction.response.defer()
-
-        self.first_select.callback = select_callback
-        self.second_select.callback = select_callback
-        self.third_select.callback = select_callback
-
-        self.add_item(self.first_select)
-        self.add_item(self.second_select)
-        self.add_item(self.third_select)
+class HoFVotingView(RankedBallot):
+    """The interactive ranked voting ballot for the Hall of Fame."""
 
     @discord.ui.button(label="Submit Ballot", style=discord.ButtonStyle.success, row=3)
     async def btn_submit(self, interaction: discord.Interaction, _: discord.ui.Button):
-        v1 = self.first_select.values[0] if self.first_select.values else self.def1
-        v2 = self.second_select.values[0] if self.second_select.values else self.def2
-        v3 = self.third_select.values[0] if self.third_select.values else self.def3
+        v1, v2, v3 = self.choices
 
         if not v1 or not v2 or not v3:
             await interaction.response.send_message(
-                "❌ **Incomplete Ballot:** You must select a 1st, 2nd, and 3rd choice.", 
+                "❌ **Incomplete Ballot:** You must select a 1st, 2nd, and 3rd choice.",
                 ephemeral=True
             )
             return
 
-        # Prevent duplicate selections
-        if len(set([v1, v2, v3])) < 3:
+        # The menus already keep choices apart; this guards the saved ballot all the same
+        if len({v1, v2, v3}) < 3:
             await interaction.response.send_message(
                 "❌ **Invalid Ballot:** You cannot vote for the same nominee more than once! "
-                "Please adjust your choices above and try again.", 
+                "Please adjust your choices above and try again.",
                 ephemeral=True
             )
             return
@@ -164,56 +170,30 @@ class HoFVotingView(SafeView):
         embed.add_field(name="🥈 2nd Choice", value=v2, inline=False)
         embed.add_field(name="🥉 3rd Choice", value=v3, inline=False)
 
-        await interaction.response.edit_message(embed=embed, view=None)
+        await interaction.response.edit_message(content=HOF_SAVED_MESSAGE.format(year=self.year),
+                                                embed=embed, view=None)
 
 
-class HMABallotView(SafeView):
+class HMABallotView(RankedBallot):
     """The interactive ranked ballot for a single HMA category."""
+
     def __init__(self, year: int, user_id: int, category_id: str, category_name: str,
-                 nominees: list[str], existing_vote: dict = None):
-        super().__init__(timeout=BALLOT_TIMEOUT)
-        self.year = year
+                 nominees: list[str], existing_vote: dict | None = None):
+        super().__init__(year, nominees, existing_vote)
         self.user_id = user_id
         self.category_id = category_id
         self.category_name = category_name
 
-        self.def1 = existing_vote['first_choice'] if existing_vote else None
-        self.def2 = existing_vote['second_choice'] if existing_vote else None
-        self.def3 = existing_vote['third_choice'] if existing_vote else None
-
-        def build_options(default_val):
-            return [discord.SelectOption(label=name, value=name, default=name == default_val) for name in nominees]
-
-        self.first_select = discord.ui.Select(placeholder="🥇 1st Choice (3 Points)",
-                                              options=build_options(self.def1), row=0)
-        self.second_select = discord.ui.Select(placeholder="🥈 2nd Choice (2 Points)",
-                                               options=build_options(self.def2), row=1)
-        self.third_select = discord.ui.Select(placeholder="🥉 3rd Choice (1 Point)",
-                                              options=build_options(self.def3), row=2)
-
-        async def select_callback(interaction: discord.Interaction):
-            await interaction.response.defer()
-
-        self.first_select.callback = select_callback
-        self.second_select.callback = select_callback
-        self.third_select.callback = select_callback
-
-        self.add_item(self.first_select)
-        self.add_item(self.second_select)
-        self.add_item(self.third_select)
-
     @discord.ui.button(label="Save Vote", style=discord.ButtonStyle.success, row=3)
     async def btn_save(self, interaction: discord.Interaction, _: discord.ui.Button):
-        v1 = self.first_select.values[0] if self.first_select.values else self.def1
-        v2 = self.second_select.values[0] if self.second_select.values else self.def2
-        v3 = self.third_select.values[0] if self.third_select.values else self.def3
+        v1, v2, v3 = self.choices
 
         if not v1 or not v2 or not v3:
             await interaction.response.send_message("❌ **Incomplete:** Select a 1st, 2nd, and 3rd choice.",
                                                     ephemeral=True)
             return
 
-        if len(set([v1, v2, v3])) < 3:
+        if len({v1, v2, v3}) < 3:
             await interaction.response.send_message(
                 "❌ **Duplicate:** You cannot vote for the same nominee more than once.",
                 ephemeral=True)

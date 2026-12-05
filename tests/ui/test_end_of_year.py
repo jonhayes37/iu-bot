@@ -15,7 +15,7 @@ from ui.eoy_nominations import EOYNominationsHub, HallOfFameNominationButton, Ho
 from ui.eoy_voting import EOYVotingHub, HallOfFameVoteButton, HMABallotView, HMAVoteButton, HoFVotingView
 from ui.hma_nominations import HMANominationsButton, NominationPageButton, NominationPageModal, nomination_pages
 from ui.hma_suggestions import HMACategorySuggestionModal, HMASuggestButton, HMASuggestionsHub
-from testsupport.ui import choose, fill
+from testsupport.ui import fill, rank
 
 NOMINEES = ["BTS", "IU", "EXO"]
 TWENTY_FIVE = "\n".join(f"Artist {i} - Song {i}" for i in range(1, 26))
@@ -27,12 +27,6 @@ def _databases(databases, frozen_time):
     frozen_time("2026-12-12 12:00:00")
     set_hof_final_nominees(2026, NOMINEES)
     set_final_nominees(2026, "soty", NOMINEES)
-
-
-def _ranked(view):
-    for select, name in zip((view.first_select, view.second_select, view.third_select), NOMINEES):
-        choose(select, name)
-    return view
 
 
 async def _top_25_form(interaction):
@@ -56,11 +50,11 @@ async def _suggestion_form(interaction):
 
 
 async def _hof_ballot(interaction):
-    await _ranked(HoFVotingView(2026, NOMINEES)).btn_submit.callback(interaction)
+    await (await rank(HoFVotingView(2026, NOMINEES), *NOMINEES)).btn_submit.callback(interaction)
 
 
 async def _hma_ballot(interaction):
-    view = _ranked(HMABallotView(2026, interaction.user.id, "soty", "Song of the Year", NOMINEES))
+    view = await rank(HMABallotView(2026, interaction.user.id, "soty", "Song of the Year", NOMINEES), *NOMINEES)
     await view.btn_save.callback(interaction)
 
 
