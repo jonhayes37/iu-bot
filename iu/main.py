@@ -5,6 +5,8 @@ import signal
 import socket
 import time
 
+import discord
+
 from bot import IUBot
 from config import discord_token, log_level
 from db.initialize import initialize_databases
@@ -40,7 +42,8 @@ def wait_for_network():
 
 def main():
     """Sets up the databases and runs the bot until it is stopped."""
-    logging.basicConfig(level=log_level())
+    # discord.py's format (timestamped, coloured on a terminal) for every logger, set up before anything logs
+    discord.utils.setup_logging(level=log_level())
 
     # Graceful shutdown from docker stop
     signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
@@ -51,7 +54,8 @@ def main():
         wait_for_network()
     except KeyboardInterrupt:
         return      # docker stop while waiting for the network
-    IUBot().run(discord_token())
+    # Logging is already set up above; letting run() add its own handler would print discord's lines twice
+    IUBot().run(discord_token(), log_handler=None)
 
 
 if __name__ == "__main__":

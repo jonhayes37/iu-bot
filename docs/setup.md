@@ -64,6 +64,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | Channel | What the bot does there |
 | --- | --- |
 | `welcome` | Posts the welcome message for new members |
+| `announcements` | Never replies here (no keyword GIFs, no answer to a ping) |
 | `introductions`, `rules`, `community` | Linked from the welcome message |
 | `roles` | Members type `add ...` / `remove ...`; the bot keeps the role list here |
 | `dispatch-news` | Heart announcements; where admin heart and raffle commands must be run |

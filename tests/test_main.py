@@ -14,13 +14,19 @@ import main as main_module
 def _process(monkeypatch):
     """Replaces everything main() does to the outside world, recording the order of the calls."""
     calls = mock.Mock()
-    monkeypatch.setattr(main_module.logging, "basicConfig", calls.basic_config)
+    monkeypatch.setattr(main_module.discord.utils, "setup_logging", calls.setup_logging)
     monkeypatch.setattr(main_module.signal, "signal", calls.signal)
     monkeypatch.setattr(main_module, "initialize_databases", calls.initialize)
     monkeypatch.setattr(main_module, "wait_for_network", calls.wait_for_network)
     monkeypatch.setattr(main_module, "IUBot", calls.bot_class)
     monkeypatch.setattr(main_module, "discord_token", lambda: "the-token")
     return calls
+
+
+def test_logging_is_set_up_before_anything_else(process):
+    main_module.main()
+
+    assert process.mock_calls[0][0] == "setup_logging"
 
 
 def test_the_databases_are_set_up_before_the_bot_runs(process):
@@ -33,7 +39,7 @@ def test_the_databases_are_set_up_before_the_bot_runs(process):
 def test_the_bot_runs_with_the_token_from_the_environment(process):
     main_module.main()
 
-    process.bot_class.return_value.run.assert_called_once_with("the-token")
+    process.bot_class.return_value.run.assert_called_once_with("the-token", log_handler=None)
 
 
 def test_logging_uses_the_configured_level(process, monkeypatch):
@@ -41,13 +47,13 @@ def test_logging_uses_the_configured_level(process, monkeypatch):
 
     main_module.main()
 
-    process.basic_config.assert_called_once_with(level="DEBUG")
+    process.setup_logging.assert_called_once_with(level="DEBUG")
 
 
 def test_logging_defaults_to_info(process):
     main_module.main()
 
-    process.basic_config.assert_called_once_with(level="INFO")
+    process.setup_logging.assert_called_once_with(level="INFO")
 
 
 def test_docker_stop_shuts_the_bot_down_gracefully(process, monkeypatch):

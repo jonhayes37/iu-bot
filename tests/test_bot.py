@@ -343,6 +343,16 @@ class TestOnMessage:
         bot.handlers.check_message_for_replies.assert_not_awaited()
         bot.handlers.store_new_release.assert_not_awaited()
 
+    async def test_the_announcements_channel_never_gets_replies_even_to_a_ping(self, bot, make_message,
+                                                                               make_guild):
+        bot.user.mentioned_in.return_value = True
+        message = make_message("@IU 2am iu", channel=Channel.ANNOUNCEMENTS, guild=make_guild())
+
+        await bot.on_message(message)
+
+        bot.handlers.respond_to_ping.assert_not_awaited()
+        bot.handlers.check_message_for_replies.assert_not_awaited()
+
     async def test_a_ping_in_the_roles_channel_is_still_answered_but_nothing_else(self, bot, make_message,
                                                                                  make_guild):
         bot.user.mentioned_in.return_value = True

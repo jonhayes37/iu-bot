@@ -50,6 +50,7 @@ class Database(enum.Enum):
 
 class Channel(enum.StrEnum):
     """Names of the server channels the bot looks up."""
+    ANNOUNCEMENTS = 'announcements'
     COMMUNITY = 'community'
     COMMUNITY_EVENTS = 'community-events'
     DISPATCH_NEWS = 'dispatch-news'

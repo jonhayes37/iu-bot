@@ -36,7 +36,7 @@ IU replies to messages that contain certain words or phrases, usually with a GIF
 sometimes a line of text. Some replies only appear some of the time, some pick randomly between a
 few variations, and a few only trigger in the right context (for example, "ballad" only when the
 message includes a link). IU stays quiet in `#roles` and `#dispatch-news`. If you `@` her directly
-she'll answer too.
+she'll answer too, anywhere but `#announcements`, where she never replies.
 
 ## Roles
 

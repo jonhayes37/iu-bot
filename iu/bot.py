@@ -161,6 +161,10 @@ class IUBot(discord.Client):
         if message.author == self.user:
             return
 
+        # Announcements are the server's own posts: IU never replies there, not even to a ping
+        if message.guild and message.channel.name == Channel.ANNOUNCEMENTS:
+            return
+
         # Other bots (and webhooks) never get a reply, so two bots can't set each other off
         if self.user.mentioned_in(message) and not message.author.bot:
             await respond_to_ping(message)
