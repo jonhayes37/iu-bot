@@ -5,10 +5,14 @@ CREATE TABLE IF NOT EXISTS statuses (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Scheduled events whose 15-minute reminder thread has been posted, so a restart doesn't post it again
+-- Scheduled event dates whose 15-minute reminder thread has been posted, so a restart doesn't post it again.
+-- A repeating event keeps one ID for every date, so the start time is part of the key
+-- (keep in step with _NOTIFIED_EVENTS_TABLE_SQL in db/initialize.py).
 CREATE TABLE IF NOT EXISTS notified_events (
-    event_id INTEGER PRIMARY KEY,
-    notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    event_id INTEGER NOT NULL,
+    start_time TIMESTAMP NOT NULL,          -- UTC, "YYYY-MM-DD HH:MM:SS"
+    notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (event_id, start_time)
 );
 
 -- The end of year posts with buttons (suggestions, nominations, voting), so /end-of-year-close can turn them off

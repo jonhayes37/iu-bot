@@ -248,6 +248,7 @@ def make_scheduled_event(name: str, start_time, *, attendees: tuple[MagicMock, .
     event.name = name
     event.status = status
     event.start_time = start_time
+    event.user_count = len(attendees)
 
     def users(limit=None):
         async def generate():

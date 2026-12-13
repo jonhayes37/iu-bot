@@ -307,7 +307,8 @@ IU adds some extras to Discord's scheduled events:
 - **Announcement.** When an event is created, IU announces it in `#community-events`, pings the
   `Watch Parties` role and links the RSVP page.
 - **Start-of-event thread.** About 15 minutes before an event begins, IU opens a thread for it
-  in `#community-events` and pings everyone who RSVP'd (if anyone did).
+  in `#community-events` and pings everyone who RSVP'd (if anyone did). A repeating event gets a
+  thread for each date.
 
 ## Potpourri playlists
 

@@ -24,6 +24,17 @@ _NEW_RELEASES_TABLE_SQL = """
     )
 """
 
+# The current definition of notified_events (keep in step with db/schema/bot.sql). Used to rebuild
+# databases created when event_id alone was the key, which reminded a repeating event only once.
+_NOTIFIED_EVENTS_TABLE_SQL = """
+    CREATE TABLE notified_events (
+        event_id INTEGER NOT NULL,
+        start_time TIMESTAMP NOT NULL,
+        notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (event_id, start_time)
+    )
+"""
+
 # CREATE TABLE IF NOT EXISTS won't add a column to a table that already exists, so columns added
 # after a database was first created are patched in here: (database, table, column, column type).
 COLUMN_MIGRATIONS = [
@@ -70,6 +81,12 @@ def initialize_databases():
             _allow_several_releases_per_message(Database.RELEASES.path)
         except Exception as e:
             logger.error("Failed to update the new_releases table: %s", e)
+
+    if Database.BOT.path:
+        try:
+            _remind_each_date_of_repeating_events(Database.BOT.path)
+        except Exception as e:
+            logger.error("Failed to update the notified_events table: %s", e)
 
     logger.info("All databases initialized successfully.")
 
@@ -123,3 +140,32 @@ def _allow_several_releases_per_message(db_path: str):
             conn.rollback()
             raise
         logger.info("Rebuilt new_releases so one message can hold several links.")
+
+
+def _remind_each_date_of_repeating_events(db_path: str):
+    """
+    Rebuilds notified_events so its key is the event and its start time, not the event alone: a repeating
+    event keeps one ID for every date, so the old table reminded it only once. The old rows don't say
+    which date they were for, so they are dropped (a copy of the database is kept first). A no-op once
+    the table has been rebuilt.
+    """
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(notified_events)").fetchall()]
+        if not columns or "start_time" in columns:
+            return          # no table to update (the schema wasn't applied), or already rebuilt
+
+        backup_path = f"{db_path}.before-event-migration"
+        if not os.path.exists(backup_path):
+            with contextlib.closing(sqlite3.connect(backup_path)) as backup:
+                conn.backup(backup)
+            logger.info("Saved a copy of the bot database to %s", backup_path)
+
+        conn.execute("BEGIN")
+        try:
+            conn.execute("DROP TABLE notified_events")
+            conn.execute(_NOTIFIED_EVENTS_TABLE_SQL)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        logger.info("Rebuilt notified_events so each date of a repeating event gets its reminder.")

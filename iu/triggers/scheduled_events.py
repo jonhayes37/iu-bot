@@ -16,6 +16,9 @@ MINUTES_REGEX = re.compile(r'(\d+)\s*m', re.IGNORECASE)
 
 async def process_event(event: discord.ScheduledEvent, is_update: bool):
     """Shared logic for processing scheduled events."""
+    # A repeating event keeps its ID and moves its start time to the next date, which shows up here
+    logger.info("Scheduled event '%s' (ID %s) %s: status %s, starts %s, ends %s.", event.name, event.id,
+                "updated" if is_update else "created", event.status.name, event.start_time, event.end_time)
     needs_update = False
     updated_description = event.description
     new_end_time = event.end_time
@@ -60,8 +63,10 @@ async def process_event(event: discord.ScheduledEvent, is_update: bool):
             logger.error("Could not find Watch Parties role.")
             return
 
+        # Discord doesn't always send the creator with the event; their ID is enough for a mention
+        creator = event.creator.mention if event.creator else f"<@{event.creator_id}>"
         await channel.send(
-            f"{role.mention} **{event.name}** has been scheduled by {event.creator.mention}! "
+            f"{role.mention} **{event.name}** has been scheduled by {creator}! "
             f"RSVP below so you don't miss out!\n\n{event.url}"
         )
 

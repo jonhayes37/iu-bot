@@ -19,7 +19,9 @@ def _make_event(make_guild, make_member):
     def build(description, *, guild=None):
         server = guild or make_guild(channels=(Channel.COMMUNITY_EVENTS,), roles=(Role.WATCH_PARTIES,))
         event = mock.MagicMock(spec=discord.ScheduledEvent)
+        event.id = 4242
         event.name = "Movie Night"
+        event.status = discord.EventStatus.scheduled
         event.description = description
         event.start_time = START
         event.end_time = None
@@ -114,6 +116,16 @@ class TestAnnouncement:
         assert post.content == (f"{event.guild.roles[0].mention} **Movie Night** has been scheduled by "
                                 f"{event.creator.mention}! RSVP below so you don't miss out!\n\n{event.url}")
 
+    async def test_a_creator_discord_did_not_send_is_mentioned_by_id(self, make_event):
+        event = make_event("Just a description")
+        event.creator = None
+        event.creator_id = 7
+
+        await process_event(event, is_update=False)
+
+        [post] = event.guild.text_channels[0].sent
+        assert "has been scheduled by <@7>!" in post.content
+
     async def test_a_new_event_with_a_duration_is_both_updated_and_announced(self, make_event):
         event = make_event("[1h] Bring snacks")
 
@@ -139,3 +151,17 @@ class TestAnnouncement:
 
         assert "Could not find Watch Parties role" in caplog.text
         assert guild.text_channels[0].sent == []
+
+
+class TestLogging:
+    """Each new or changed event is logged, so a repeating event's move to its next date can be seen."""
+
+    @pytest.mark.parametrize("is_update, verb", [(False, "created"), (True, "updated")])
+    async def test_the_event_and_its_dates_are_logged(self, make_event, caplog, is_update, verb):
+        event = make_event("Just a description")
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await process_event(event, is_update=is_update)
+
+        assert (f"Scheduled event 'Movie Night' (ID 4242) {verb}: status scheduled, "
+                f"starts 2026-03-20 20:00:00+00:00, ends None.") in caplog.text

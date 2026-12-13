@@ -48,16 +48,21 @@ def get_active_bot_status_db() -> str | None:
         # The latest status has expired
         return None
 
-def was_event_notified_db(event_id: int) -> bool:
-    """True if the reminder thread for this scheduled event has already been posted."""
+def was_event_notified_db(event_id: int, start_time: datetime) -> bool:
+    """
+    True if the reminder thread for this date of the scheduled event has already been posted. A repeating
+    event keeps its ID for every date, so each start time is reminded separately.
+    """
     with db_connection(Database.BOT) as conn:
-        row = conn.execute("SELECT 1 FROM notified_events WHERE event_id = ?", (event_id,)).fetchone()
+        row = conn.execute("SELECT 1 FROM notified_events WHERE event_id = ? AND start_time = ?",
+                           (event_id, format_db_timestamp(start_time))).fetchone()
         return row is not None
 
-def mark_event_notified_db(event_id: int) -> None:
-    """Records that the reminder thread for this scheduled event has been posted."""
+def mark_event_notified_db(event_id: int, start_time: datetime) -> None:
+    """Records that the reminder thread for this date of the scheduled event has been posted."""
     with db_connection(Database.BOT) as conn:
-        conn.execute("INSERT OR IGNORE INTO notified_events (event_id) VALUES (?)", (event_id,))
+        conn.execute("INSERT OR IGNORE INTO notified_events (event_id, start_time) VALUES (?, ?)",
+                     (event_id, format_db_timestamp(start_time)))
 
 
 class EndOfYearPostKind(enum.StrEnum):

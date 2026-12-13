@@ -17,9 +17,10 @@ NOW = datetime(2026, 3, 17, 18, 0, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture(autouse=True)
-def _fixed_clock_and_database(frozen_time, databases):
+def _fixed_clock_and_database(frozen_time, databases, monkeypatch):
     frozen_time("2026-03-17 18:00:00")
     databases(Database.BOT)
+    monkeypatch.setattr(scheduled_events, "_logged_skips", set())
 
 
 @pytest.fixture(name="notified")
@@ -115,7 +116,7 @@ class TestWhichEventsAreNotified:
 
     async def test_an_event_announced_before_a_restart_is_not_announced_again(self, server, make_scheduled_event):
         event = make_scheduled_event("Watch Party", NOW + timedelta(minutes=5), attendees=(server.fan,))
-        mark_event_notified_db(event.id)       # the thread was posted by the bot before it restarted
+        mark_event_notified_db(event.id, event.start_time)   # the thread was posted before the bot restarted
         server.guild.scheduled_events = [event]
 
         await _tick(server)
@@ -129,6 +130,19 @@ class TestWhichEventsAreNotified:
         await _tick(server)
 
         assert notified() == [event.id]
+
+    async def test_the_next_date_of_a_repeating_event_gets_its_own_thread(self, server, make_scheduled_event,
+                                                                          frozen_time):
+        # A repeating event keeps its ID; once a date is over, Discord moves its start time to the next one
+        event = make_scheduled_event("K-Pop Talk", NOW + timedelta(minutes=5), attendees=(server.fan,))
+        server.guild.scheduled_events = [event]
+        await _tick(server)
+
+        frozen_time("2026-03-24 18:00:00")
+        event.start_time = NOW + timedelta(days=7, minutes=5)
+        await _tick(server)
+
+        assert server.channel.create_thread.await_count == 2
 
     async def test_events_far_off_are_not_looked_up(self, server, make_scheduled_event, monkeypatch):
         looked_up = mock.Mock(return_value=False)
@@ -253,7 +267,7 @@ class TestFailures:
         with caplog.at_level(logging.ERROR, logger="iu-bot"):
             await _tick(server)
 
-        assert "lacks permissions to create threads" in caplog.text
+        assert "lacks permissions to create threads or mention users for 'Watch Party'" in caplog.text
         assert not notified()
         server.channel.create_thread.side_effect = None
         await _tick(server)
@@ -269,7 +283,8 @@ class TestFailures:
         with caplog.at_level(logging.ERROR, logger="iu-bot"):
             await _tick(server)
 
-        assert "Failed to process event warning for Broken: boom" in caplog.text
+        assert "Failed to process event warning for 'Broken' (ID" in caplog.text
+        assert "RuntimeError: boom" in caplog.text       # with the traceback
         assert server.channel.create_thread.await_count == 2
         assert len(notified()) == 1
 
@@ -284,5 +299,89 @@ class TestFailures:
         with caplog.at_level(logging.ERROR, logger="iu-bot"):
             await _tick(server)
 
-        assert "Failed to process event warning for Broken: locked" in caplog.text
+        assert "Failed to process event warning for 'Broken' (ID" in caplog.text and "locked" in caplog.text
         assert [c.kwargs["name"] for c in server.channel.create_thread.await_args_list] == ["Fine"]
+
+
+class TestLogging:
+    """Every reason a date gets no thread is logged, once, so a missing reminder can be explained."""
+
+    async def test_a_posted_thread_is_logged_with_the_event_and_the_number_mentioned(
+            self, server, make_scheduled_event, caplog):
+        event = make_scheduled_event("Watch Party", NOW + timedelta(minutes=5),
+                                     attendees=(server.fan, server.other_fan))
+        server.guild.scheduled_events = [event]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+
+        assert (f"Sent 15-minute warning for 'Watch Party' (ID {event.id}, starting 2026-03-17 18:05 UTC), "
+                f"mentioning 2 members.") in caplog.text
+
+    async def test_an_event_nobody_is_going_to_is_logged_once(self, server, make_scheduled_event, caplog):
+        event = make_scheduled_event("Empty", NOW + timedelta(minutes=5))
+        server.guild.scheduled_events = [event]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+            await _tick(server)
+
+        assert caplog.text.count("No reminder thread for 'Empty'") == 1
+        assert "no members marked interested (0 users returned, the event's count is 0)" in caplog.text
+
+    async def test_an_event_that_people_join_late_still_gets_its_thread(self, server, make_scheduled_event):
+        server.guild.scheduled_events = [make_scheduled_event("Late", NOW + timedelta(minutes=5))]
+        await _tick(server)
+
+        server.guild.scheduled_events = [make_scheduled_event("Late", NOW + timedelta(minutes=5),
+                                                              attendees=(server.fan,))]
+        await _tick(server)
+
+        server.channel.create_thread.assert_awaited_once()
+
+    async def test_the_next_date_of_an_empty_repeating_event_is_logged_again(
+            self, server, make_scheduled_event, caplog, frozen_time):
+        event = make_scheduled_event("Empty", NOW + timedelta(minutes=5))
+        server.guild.scheduled_events = [event]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+            frozen_time("2026-03-24 18:00:00")
+            event.start_time = NOW + timedelta(days=7, minutes=5)
+            await _tick(server)
+
+        assert caplog.text.count("No reminder thread for 'Empty'") == 2
+
+    @pytest.mark.parametrize("status", [discord.EventStatus.active, discord.EventStatus.cancelled])
+    async def test_an_event_started_or_cancelled_before_its_reminder_is_logged_once(
+            self, server, make_scheduled_event, caplog, status):
+        server.guild.scheduled_events = [make_scheduled_event("Early", NOW + timedelta(minutes=5),
+                                                              attendees=(server.fan,), status=status)]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+            await _tick(server)
+
+        assert caplog.text.count(f"its status is {status.name} before its start time") == 1
+
+    async def test_an_event_that_is_under_way_is_not_logged(self, server, make_scheduled_event, caplog):
+        server.guild.scheduled_events = [make_scheduled_event("Running", NOW - timedelta(minutes=5),
+                                                              attendees=(server.fan,),
+                                                              status=discord.EventStatus.active)]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+
+        assert "No reminder thread" not in caplog.text
+
+    async def test_an_event_reminded_before_it_was_started_early_is_not_logged(
+            self, server, make_scheduled_event, caplog):
+        event = make_scheduled_event("Early", NOW + timedelta(minutes=5), attendees=(server.fan,),
+                                     status=discord.EventStatus.active)
+        mark_event_notified_db(event.id, event.start_time)
+        server.guild.scheduled_events = [event]
+
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            await _tick(server)
+
+        assert "No reminder thread" not in caplog.text

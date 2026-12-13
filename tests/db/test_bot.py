@@ -79,18 +79,41 @@ def test_a_status_lasts_as_long_as_asked(execute, frozen_time):
     assert get_active_bot_status_db() is None
 
 
+EVENT_START = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+
+
 def test_an_event_is_not_notified_until_it_is_marked():
-    assert not was_event_notified_db(111)
+    assert not was_event_notified_db(111, EVENT_START)
 
-    mark_event_notified_db(111)
+    mark_event_notified_db(111, EVENT_START)
 
-    assert was_event_notified_db(111)
-    assert not was_event_notified_db(222)
+    assert was_event_notified_db(111, EVENT_START)
+    assert not was_event_notified_db(222, EVENT_START)
+
+
+def test_each_date_of_a_repeating_event_is_notified_separately():
+    # A repeating event keeps its ID and moves its start time to the next date
+    next_week = EVENT_START + timedelta(days=7)
+    mark_event_notified_db(111, EVENT_START)
+
+    assert not was_event_notified_db(111, next_week)
+
+    mark_event_notified_db(111, next_week)
+
+    assert was_event_notified_db(111, next_week)
+
+
+def test_the_start_time_is_stored_as_utc_text(query):
+    toronto = timezone(timedelta(hours=-5))
+    mark_event_notified_db(111, datetime(2026, 12, 6, 15, 0, tzinfo=toronto))
+
+    assert query(Database.BOT, "SELECT start_time FROM notified_events")[0]["start_time"] == "2026-12-06 20:00:00"
+    assert was_event_notified_db(111, EVENT_START)
 
 
 def test_marking_an_event_twice_keeps_one_row(query):
-    mark_event_notified_db(111)
-    mark_event_notified_db(111)
+    mark_event_notified_db(111, EVENT_START)
+    mark_event_notified_db(111, EVENT_START)
 
     assert len(query(Database.BOT, "SELECT * FROM notified_events")) == 1
 
