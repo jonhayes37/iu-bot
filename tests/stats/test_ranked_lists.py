@@ -10,6 +10,8 @@ from stats.common.parsing import ListFileError
 from stats.ranked_lists import FORMATS, ListFormat, RankedListReport, main, year_of
 
 SAMPLES = Path(__file__).resolve().parents[2] / "stats" / "data"
+# A fictional Top 25 export kept for the tests, so new files in stats/data don't change them
+TOP_100_SAMPLE = Path(__file__).resolve().parent / "testdata" / "top_25_2024.txt"
 TOP_3 = ListFormat("Top 3 ({year})", ranked=3, cutoff=2, ranking_rows=4)
 
 
@@ -86,12 +88,86 @@ def test_the_mid_year_report_has_every_section_and_a_chart(list_file, tmp_path):
 
     text = build(FORMATS["mid_year"], path, tmp_path)
 
-    for title in ("Top 15 songs by points", "Most #1 picks", "Most picked songs", "Most picked artists",
+    for title in ("Top 15 songs by points", "Artists by points in the Top 15",
+                  "Most #1 picks", "Most picked songs", "Most picked artists",
                   "Closest lists", "Closest lists, by position", "Closest to the overall Top 15", "Chart",
                   "Data notes"):
         assert f"\n{title}\n" in text
     assert "(honourable mentions count as picks)" in text
     assert (tmp_path / "out" / "mid_year_2026_stats_chart.png").exists()
+
+
+class TestPicksInTheOverallTop:
+    """How many of each member's picks made a video longer than one list."""
+
+    def test_members_are_ranked_by_picks_that_made_it(self, list_file, tmp_path):
+        # A (4 points), D (2, with a #1) and B (2) make the Top 3; C (1) misses
+        path = list_file(export(("Jo", ["X // A", "X // B"]), ("Sam", ["X // A", "X // C"]),
+                                ("Al", ["X // D", "X // B"])))
+
+        text = build(ListFormat("Top 2 ({year})", ranked=2, cutoff=3), path, tmp_path)
+
+        lines = section(text, "Picks in the overall Top 3")
+        assert "How many of each member's 2 ranked picks made the Top 3." in lines
+        assert table_rows(lines)[-3:] == [["1", "Al", "2", "100%"], ["1", "Jo", "2", "100%"],
+                                          ["3", "Sam", "1", "50%"]]
+
+    def test_left_out_when_the_video_is_no_longer_than_a_list(self, list_file, tmp_path):
+        path = list_file(export(("Jo", ["X // A", "Y // B", "Z // C"]), ("Sam", ["X // A", "Y // E", "Z // F"])))
+
+        assert "Picks in the overall" not in build(TOP_3, path, tmp_path)
+
+
+class TestArtistsByPointsInTheVideo:
+    """Artists scored by their songs' places in the video, #1 worth the cutoff in points."""
+
+    FORMAT = ListFormat("Top 2 ({year})", ranked=2, cutoff=4, artist_chart=True)
+
+    def test_an_artists_songs_are_added_up(self, list_file, tmp_path):
+        # The ranking: X // A (6 pts), Y // C (3, a #1), X // B (3), Z // E (2), then Y // D (1) misses the cutoff
+        path = list_file(export(("Jo", ["X // A", "X // B"]), ("Sam", ["X // A", "Y // C"]),
+                                ("Al", ["Y // C", "X // B"]), ("Bo", ["X // A", "Y // D"]),
+                                ("Cy", ["Z // E", "X // B"])))
+
+        lines = section(build(self.FORMAT, path, tmp_path), "Artists by points in the Top 4")
+
+        assert "Each song scores 4 points at #1 down to 1 at #4; an artist's points are their songs' added together." \
+            in lines
+        assert table_rows(lines)[-3:] == [["1", "X", "6", "A (4), B (2)"], ["2", "Y", "3", "C (3)"],
+                                          ["3", "Z", "1", "E (1)"]]
+
+    def test_level_artists_share_a_place_in_name_order(self, list_file, tmp_path):
+        # The ranking: Z // W, C // U, then b // S and b // T (3 + 1 for C, 2 + 1 for b whichever way the draw goes)
+        path = list_file(export(("Jo", ["Z // W", "C // U"]), ("Sam", ["Z // W", "b // S"]),
+                                ("Al", ["C // U", "b // T"])))
+
+        rows = table_rows(section(build(self.FORMAT, path, tmp_path), "Artists by points in the Top 4"))
+
+        assert [row[:3] for row in rows[-3:]] == [["1", "Z", "4"], ["2", "b", "3"], ["2", "C", "3"]]
+
+    def test_a_song_without_an_artist_isnt_counted(self, list_file, tmp_path):
+        path = list_file(export(("Jo", ["No artist", "X // A"]), ("Sam", ["No artist", "X // A"])))
+
+        rows = table_rows(section(build(self.FORMAT, path, tmp_path), "Artists by points in the Top 4"))
+
+        assert rows[-3][:2] == ["#", "Artist"]  # one row: the song at #1 has no artist
+        assert rows[-1] == ["1", "X", "3", "A (3)"]
+
+    def test_every_place_in_the_top_100_is_counted_once(self, tmp_path):
+        # Every song in the sample's Top 100 has an artist, so the artists share all 100 + 99 + ... + 1 points
+        text = build(FORMATS["top_100"], TOP_100_SAMPLE, tmp_path)
+
+        rows = [row for row in table_rows(section(text, "Artists by points in the Top 100")) if row[0].isdigit()]
+        assert sum(int(row[2]) for row in rows) == 5050
+        assert sum(len(row[3].split("), ")) for row in rows) == 100
+        assert ["13", "Starlight & NOVA", "93", "Twin Flame (93)"] in rows  # a collaboration is its own credit
+
+    def test_the_top_100_and_top_15_so_far_have_it_but_not_all_time(self, list_file, tmp_path):
+        assert FORMATS["top_100"].artist_chart and FORMATS["mid_year"].artist_chart
+        assert not FORMATS["all_time"].artist_chart  # it ranks artists already, and has no song chart
+        path = list_file(export(("Jo", ["X // A", "Y // B", "Z // C"])))
+
+        assert "Artists by points" not in build(TOP_3, path, tmp_path)
 
 
 def test_a_list_with_the_wrong_count_is_refused(list_file):
@@ -122,12 +198,12 @@ class TestMain:
 
 
 @pytest.mark.parametrize("fmt, path", [
-    ("top_100", "top_100/top_25_2025.txt"),
-    ("mid_year", "mid_year/mid_year_2026_stats.txt"),
-    ("all_time", "all_time/all_time_2026_stats.txt"),
+    ("top_100", TOP_100_SAMPLE),
+    ("mid_year", SAMPLES / "mid_year" / "mid_year_2026_stats.txt"),
+    ("all_time", SAMPLES / "all_time" / "all_time_2026_stats.txt"),
 ])
 def test_the_sample_exports_are_read_without_problems(fmt, path, tmp_path):
-    text = RankedListReport(FORMATS[fmt], SAMPLES / path, random.Random(0).randrange(100)).build(tmp_path).text()
+    text = RankedListReport(FORMATS[fmt], path, random.Random(0).randrange(100)).build(tmp_path).text()
 
     assert "Couldn't find a clear spot" not in text
 

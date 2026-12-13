@@ -187,6 +187,16 @@ def get_hma_ballots(award_year: int) -> dict[str, list[tuple[str, str, str]]]:
         ballots.setdefault(category_id, []).append((first, second, third))
     return ballots
 
+def count_hma_voters(award_year: int) -> int:
+    """How many people cast at least one ballot for the year, in a category still in the awards."""
+    with db_connection(Database.HMAS) as conn:
+        return conn.execute("""
+            SELECT COUNT(DISTINCT v.user_id)
+            FROM hma_votes v
+            JOIN hma_categories c ON c.category_id = v.category_id
+            WHERE v.award_year = ? AND c.is_active = 1
+        """, (award_year,)).fetchone()[0]
+
 def get_user_hma_votes(award_year: int, user_id: int) -> dict:
     """Fetches a user's existing votes, keyed by category_id for instant lookups."""
     with db_connection(Database.HMAS, row_factory=True) as conn:

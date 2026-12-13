@@ -9,8 +9,8 @@ from db.connection import db_connection
 from db.merch import (
     check_user_owns_item, credit_hearts, ensure_users_exist, get_all_item_owners, get_award_recipient,
     get_user_balance, get_user_inventory, get_user_merch_catalog, is_milestone_paid, modify_db_balance,
-    process_daily_heart, process_milestone_award, process_purchase, reset_item_inventory, upsert_merch_item,
-    use_up_item
+    modify_db_balances, process_daily_heart, process_milestone_award, process_purchase, reset_item_inventory,
+    upsert_merch_item, use_up_item
 )
 
 URL = "https://discord.com/channels/1/2/3"
@@ -86,6 +86,14 @@ class TestBalances:
         modify_db_balance(7, 1, 5, "b")
 
         assert get_user_balance(1) == 10
+
+    def test_several_users_are_changed_together(self, execute, query):
+        _give(execute, 2, 10)
+
+        modify_db_balances(7, [1, 2, 3], -4, "Correction")
+
+        assert [get_user_balance(uid) for uid in (1, 2, 3)] == [-4, 6, -4]
+        assert sorted(tx["receiver_id"] for tx in _transactions(query)) == [1, 2, 3]
 
     def test_credit_hearts_works_inside_a_larger_transaction(self, query):
         with pytest.raises(RuntimeError):

@@ -4,10 +4,19 @@ import random
 import re
 import discord
 from config import Channel
-from db.merch import get_user_balance, modify_db_balance
+from db.merch import get_user_balance, modify_db_balance, modify_db_balances
 from utils.validation import admin_only, validate_channel
 
 logger = logging.getLogger('iu-bot')
+
+NO_MENTIONS = "I couldn't find any valid user mentions. Please make sure to actually @mention the eligible members!"
+# Every mention is tagged in the reply (2000 characters at most), and a mention is at least 20 characters
+MAX_USERS_TEXT = 1800
+
+
+def _mentioned_ids(text: str) -> list[int]:
+    """The users @mentioned in text (as <@123> or <@!123>), each once, in the order they were given."""
+    return [int(uid) for uid in dict.fromkeys(re.findall(r'<@!?(\d+)>', text))]
 
 @discord.app_commands.command(name='check-balance',
               description="Check how many hearts you have available to spend.")
@@ -33,39 +42,49 @@ async def check_balance(interaction: discord.Interaction):
     # We send this publicly in the channel so others can see!
     await interaction.response.send_message(embed=embed)
 
-@discord.app_commands.command(name='modify-balance', description="[Admin only] Modify a user's heart balance.")
+@discord.app_commands.command(name='modify-balance',
+                              description="[Admin only] Modify the heart balance of one or more users.")
 @discord.app_commands.describe(
-    member="The server member to modify",
-    amount="The number of hearts to add (use negative to subtract)",
+    users="Mention everyone to change (e.g., @Alice @Bob @Charlie); each gets the same amount",
+    amount="The number of hearts to add to each user (use negative to subtract)",
     reason="Why this modification is being made (for the audit log)"
 )
 @admin_only
-async def modify_balance(interaction: discord.Interaction, member: discord.Member, amount: int,
-                         reason: str):
-    """The Discord command logic for modifying a balance."""
+async def modify_balance(interaction: discord.Interaction, users: discord.app_commands.Range[str, 1, MAX_USERS_TEXT],
+                         amount: int, reason: str):
+    """The Discord command logic for modifying balances."""
     restricted = await validate_channel(interaction, Channel.DISPATCH_NEWS)
     if restricted:
         logger.error("Wrong channel for balance modification command, must be #dispatch-news.")
         return
 
-    # Run the command
-    modify_db_balance(interaction.user.id, member.id, amount, reason)
+    user_ids = _mentioned_ids(users)
+    if not user_ids:
+        await interaction.response.send_message(NO_MENTIONS, ephemeral=True)
+        return
+
+    # One transaction: everyone's balance changes, or (on an error) nobody's does
+    modify_db_balances(interaction.user.id, user_ids, amount, reason)
 
     # Format the response
     action = "Awarded" if amount >= 0 else "Deducted"
     abs_amount = abs(amount)
+    each = " each" if len(user_ids) > 1 else ""
+    mentions = [f"<@{uid}>" for uid in user_ids]
 
     # Send a public embed to the dispatch-news log
     embed = discord.Embed(
         title="Balance Modification",
+        description=f"**{len(user_ids)} user{'s' if len(user_ids) != 1 else ''}:** {', '.join(mentions)}",
         color=discord.Color.green() if amount >= 0 else discord.Color.red()
     )
-    embed.add_field(name="User", value=member.mention, inline=True)
-    embed.add_field(name="Amount", value=f"{action} {abs_amount} heart{'s' if abs_amount != 1 else ''}", inline=True)
-    embed.add_field(name="Reason", value=reason, inline=False)
+    embed.add_field(name="Amount", value=f"{action} {abs_amount} heart{'s' if abs_amount != 1 else ''}{each}",
+                    inline=True)
+    embed.add_field(name="Reason", value=reason, inline=True)
     embed.set_footer(text=f"Authorized by {interaction.user.display_name}")
 
-    await interaction.response.send_message(embed=embed)
+    # Mentions inside an embed don't notify anyone, so everyone is also tagged in the message itself
+    await interaction.response.send_message(" ".join(mentions), embed=embed)
 
 @discord.app_commands.command(name='random-award',
               description="[Admin] Picks a random user from a list to win hearts!")
@@ -83,24 +102,21 @@ async def random_award(interaction: discord.Interaction, users: str, amount: int
     if restricted:
         return
 
-    # Extract Discord User IDs from the input string using Regex
-    # This securely finds the numbers inside standard <@123> or <@!123> mentions
-    raw_ids = re.findall(r'<@!?(\d+)>', users)
-
-    if not raw_ids:
-        await interaction.response.send_message(
-            "I couldn't find any valid user mentions. Please make sure to actually @mention the eligible members!", 
-            ephemeral=True
-        )
+    # Each person is one entry however often they were mentioned, listed in the order they were given
+    unique_ids = _mentioned_ids(users)
+    if not unique_ids:
+        await interaction.response.send_message(NO_MENTIONS, ephemeral=True)
         return
 
-    unique_ids = list(set(raw_ids))
-    winner_id = int(random.choice(unique_ids))
+    winner_id = random.choice(unique_ids)
 
     modify_db_balance(interaction.user.id, winner_id, amount, f"Random Award: {reason}")
 
+    # Everyone who could have won is listed (embed mentions don't ping them), so the draw can be checked
+    entrants = ", ".join(f"<@{uid}>" for uid in unique_ids)
     embed = discord.Embed(
         title="Random Award Winner!",
+        description=f"Drawn from {len(unique_ids)} entrant{'s' if len(unique_ids) != 1 else ''}: {entrants}",
         color=discord.Color.gold()
     )
     embed.add_field(name="Winner", value=f"<@{winner_id}>", inline=False)

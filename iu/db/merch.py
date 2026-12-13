@@ -1,4 +1,5 @@
 """db/merch.py"""
+from collections.abc import Iterable
 from datetime import datetime
 import zoneinfo
 import sqlite3
@@ -116,8 +117,14 @@ def is_milestone_paid(message_id: int) -> bool:
 
 def modify_db_balance(admin_id: int | str, target_id: int, amount: int, reason: str) -> None:
     """Executes the SQLite transaction to modify a user's balance."""
+    modify_db_balances(admin_id, [target_id], amount, reason)
+
+
+def modify_db_balances(admin_id: int | str, target_ids: Iterable[int], amount: int, reason: str) -> None:
+    """Changes every user's balance by the same amount in one transaction, so either all change or none do."""
     with db_connection(Database.MERCH) as conn:
-        credit_hearts(conn, admin_id, target_id, amount, reason)
+        for target_id in target_ids:
+            credit_hearts(conn, admin_id, target_id, amount, reason)
 
 
 def get_award_recipient(marker: str) -> int | None:

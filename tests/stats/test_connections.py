@@ -7,13 +7,16 @@ from matplotlib.image import imread
 from testsupport.stats_lists import export, table_rows
 
 from stats.common.network import connect
-from stats.common.network_charts import (_inside, _ink_on, _ramp_colour, _song_label_style, _spread, _target_angles,
+from stats.common.network_charts import (_a, _inside, _ink_on, _ramp_colour, _song_label_style, _spread, _target_angles,
                                          consensus_target, overlap_matrix, ring_step, shared_songs_map, song_size,
                                          target_radius, taste_network)
 from stats.connections import build_report, main
 
-SAMPLE = Path(__file__).resolve().parents[2] / "stats" / "data" / "top_100" / "top_25_2025.txt"
-MID_YEAR_SAMPLE = SAMPLE.parents[1] / "mid_year" / "mid_year_2026_stats.txt"
+# A fictional Top 25 export kept for the tests, so new files in stats/data don't change them
+SAMPLE = Path(__file__).resolve().parent / "testdata" / "top_25_2024.txt"
+MID_YEAR_SAMPLE = Path(__file__).resolve().parents[2] / "stats" / "data" / "mid_year" / "mid_year_2026_stats.txt"
+CHARTS = ("taste_network", "shared_songs_map", "overlap_matrix", "consensus_target",
+          "artist_network", "shared_artists_map", "artist_overlap_matrix")
 
 
 def _overlap(a, b):
@@ -29,8 +32,8 @@ def make_sample_report(tmp_path_factory):
 def test_the_sample_report_has_every_section(sample_report):
     text, _ = sample_report
 
-    assert text.startswith("TASTE CONNECTIONS: TOP 25 SONGS OF 2025")
-    assert "15 members, 105 pairs: 80 pairs share at least one song, 25 share none" in text
+    assert text.startswith("TASTE CONNECTIONS: TOP 25 SONGS OF 2024")
+    assert "8 members, 28 pairs: 27 pairs share at least one song, 1 share none" in text
     for title in ("Taste groups", "Songs that bridge the groups", "Strongest connections",
                   "Each member's connections", "Charts", "Data notes"):
         assert f"\n{title}\n" in text
@@ -40,15 +43,17 @@ def test_the_sample_report_has_every_section(sample_report):
 def test_the_strongest_pair_comes_first(sample_report):
     text, _ = sample_report
 
-    rows = table_rows(text.split("\nStrongest connections\n", 1)[1])
-    assert rows[4][:2] == ["Diana4Dragons ↔ Alexrandia", "12"]
+    rows = table_rows(text.split("\nStrongest connections\n", 1)[1].split("\n\n\n", 1)[0])[4:]
+    assert {tuple(sorted(row[0].split(" ↔ "))) for row in rows[:4]} == {
+        ("Dee", "Hal"), ("Dee", "Fin"), ("Bo", "Dee"), ("Ari", "Fin")}  # the four pairs sharing 8 songs
+    assert [row[1] for row in rows[:5]] == ["8", "8", "8", "8", "7"]
 
 
 def test_the_sample_charts_are_saved(sample_report):
     _, out = sample_report
 
-    for chart in ("taste_network", "shared_songs_map", "overlap_matrix", "consensus_target"):
-        assert (out / f"top_25_2025_{chart}.png").read_bytes().startswith(b"\x89PNG")
+    for chart in CHARTS:
+        assert (out / f"top_25_2024_{chart}.png").read_bytes().startswith(b"\x89PNG")
 
 
 def test_the_mid_year_sample_works_too(tmp_path):
@@ -58,7 +63,7 @@ def test_the_mid_year_sample_works_too(tmp_path):
     assert text.startswith("TASTE CONNECTIONS: TOP 15 SONGS OF 2026 SO FAR")
     assert "14 members, 91 pairs" in text
     assert "Couldn't find a clear spot" not in text
-    for chart in ("taste_network", "shared_songs_map", "overlap_matrix", "consensus_target"):
+    for chart in CHARTS:
         assert (tmp_path / f"mid_year_2026_stats_{chart}.png").read_bytes().startswith(b"\x89PNG")
 
 
@@ -135,7 +140,7 @@ def test_the_ramp_runs_light_to_dark_and_text_stays_readable():
 
 def test_main(tmp_path, capsys):
     assert main(["top_100", str(SAMPLE), "--out-dir", str(tmp_path)]) == 0
-    assert (tmp_path / "top_25_2025_connections_report.txt").exists()
+    assert (tmp_path / "top_25_2024_connections_report.txt").exists()
     assert main(["top_100", str(tmp_path / "missing.txt")]) == 1
     assert "Error:" in capsys.readouterr().err
 
@@ -158,8 +163,8 @@ def test_the_community_table_ranks_members_by_songs_shared(sample_report):
     text, _ = sample_report
 
     rows = table_rows(text.split("\nClosest to the community Top 25\n", 1)[1].split("\n\n\n", 1)[0])
-    assert rows[4] == ["1", "HallyU", "1 (blue)", "13", "38%"]
-    assert rows[-1][1:4] == ["MannyB", "3 (aqua)", "2"]
+    assert rows[4][:2] == ["1", "Dee"] and rows[4][3] == "11"
+    assert rows[-1][:2] == ["8", "Cam"] and rows[-1][3] == "6"
 
 
 def test_target_rings():
@@ -211,3 +216,52 @@ def test_the_same_seed_gives_the_same_community_top_n(tmp_path):
     again = build_report("top_100", SAMPLE, tmp_path / "b", seed=3).text()
 
     assert first.split("\nCharts\n", maxsplit=1)[0] == again.split("\nCharts\n", maxsplit=1)[0]
+
+
+def _rows_after(text, title):
+    """The table rows of one report section (after its underline, description and column headings)."""
+    return table_rows(text.split(f"\n{title}\n", 1)[1].split("\n\n\n", 1)[0])[4:]
+
+
+def test_members_who_like_the_same_artist_connect_without_sharing_a_song(list_file, tmp_path):
+    lists = [("J", ["IVE // Rebel Heart", "NMIXX // KNOW ABOUT ME"] + [f"J{i} // Song {i}" for i in range(23)]),
+             ("S", ["IVE // Attitude", "NMIXX // Blue Valentine"] + [f"S{i} // Song {i}" for i in range(23)]),
+             ("Loner", [f"L{i} // Only Mine {i}" for i in range(25)])]
+    path = list_file(export(*lists), name="top_25_2026.txt")
+
+    text = build_report("top_100", path, tmp_path).text()
+
+    assert "3 members, 3 pairs: 0 pairs share at least one song, 3 share none" in text
+    assert "Matching by artist instead: 1 pairs share at least one artist, 1 of them no song" in text
+    assert "No groups: nobody shares a song." in text
+    assert "Group 1 (blue): J, S\n  2 of 2: IVE\n  2 of 2: NMIXX" in text
+    assert _rows_after(text, "Strongest artist connections") == [["J ↔ S", "2", "IVE, NMIXX"]]
+    assert _rows_after(text, "Connected by artist, not by song") == [["J ↔ S", "2", "IVE, NMIXX"]]
+    for chart in ("artist_network", "shared_artists_map", "artist_overlap_matrix"):
+        assert (tmp_path / f"top_25_2026_{chart}.png").read_bytes().startswith(b"\x89PNG")
+
+
+def test_pairs_sharing_a_song_are_not_listed_as_connected_only_by_artist(list_file, tmp_path):
+    lists = [(name, ["IVE // Rebel Heart"] + [f"{name}{i} // Song {i}" for i in range(24)]) for name in "JS"]
+    path = list_file(export(*lists), name="top_25_2026.txt")
+
+    text = build_report("top_100", path, tmp_path).text()
+
+    assert "Matching by artist instead: 1 pairs share at least one artist, 0 of them no song" in text
+    assert _rows_after(text, "Strongest artist connections") == [["J ↔ S", "1", "IVE"]]
+    assert not _rows_after(text, "Connected by artist, not by song")
+
+
+def test_picks_without_an_artist_never_connect_by_artist(list_file, tmp_path):
+    lists = [(name, ["Untitled"] + [f"{name}{i} // Song {i}" for i in range(24)]) for name in "JS"]
+    path = list_file(export(*lists), name="top_25_2026.txt")
+
+    text = build_report("top_100", path, tmp_path).text()
+
+    assert "2 members, 1 pairs: 1 pairs share at least one song, 0 share none" in text
+    assert "Matching by artist instead: 0 pairs share at least one artist, 0 of them no song" in text
+    assert "No groups: nobody shares an artist." in text
+
+
+def test_the_charts_name_what_they_count():
+    assert (_a("song"), _a("artist")) == ("a song", "an artist")

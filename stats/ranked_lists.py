@@ -25,7 +25,9 @@ from stats.common.sections import (
     data_notes, mismatch_checks, most_picked_artists, most_picked_songs, most_songs_per_artist, raw_listings
 )
 from stats.common.similarity import closest_lists, shared_by_position, shared_songs
-from stats.common.tally import Placing, Tallies, competition_ranks, rank_by_points, song_of, standing
+from stats.common.tally import (
+    Placing, SongKey, Tallies, competition_ranks, rank_by_points, song_of, standing
+)
 
 
 # With no cutoff (the all-time artist ranking), draws are noted in this many places
@@ -44,13 +46,14 @@ class ListFormat:
     chart_title: str | None = None  # draw the scatter chart, with this title
     chart_labels: int = 0  # label the top this-many songs on the chart (as well as each column's extremes)
     compare_lists: bool = True  # the closest-lists and alignment sections
+    artist_chart: bool = False  # rank artists by their songs' places in the video (#1 = cutoff points, last = 1)
 
 
 FORMATS = {
     "top_100": ListFormat("Top 25 Songs of {year}", ranked=25, cutoff=100,
-                          chart_title="Top K-Pop Songs of {year}", chart_labels=20),
+                          chart_title="Top K-Pop Songs of {year}", chart_labels=20, artist_chart=True),
     "mid_year": ListFormat("Top 15 Songs of {year} So Far", ranked=15, honourable=1, cutoff=15, ranking_rows=25,
-                           chart_title="Top K-Pop Songs of {year} So Far", chart_labels=15),
+                           chart_title="Top K-Pop Songs of {year} So Far", chart_labels=15, artist_chart=True),
     # Few songs repeat on all-time lists, so the artists are what's ranked
     "all_time": ListFormat("All-Time Top 15 ({year})", ranked=15, by_artist=True, compare_lists=False),
 }
@@ -85,6 +88,8 @@ class RankedListReport:
 
     def build(self, out_dir: Path) -> Report:
         self._points_ranking()
+        if self.fmt.artist_chart:
+            self._artists_in_the_video()
         self._most_firsts()
         mention = " (honourable mentions count as picks)" if self.fmt.honourable else ""
         most_picked_songs(self.report, self.tallies, scored=True, note=mention)
@@ -93,6 +98,7 @@ class RankedListReport:
         if self.fmt.compare_lists:
             self._closest_lists()
             self._alignment()
+            self._made_the_cutoff()
         if self.fmt.chart_title:
             self._chart(out_dir)
         self._data_notes()
@@ -118,6 +124,24 @@ class RankedListReport:
                 rows.append([f"---- {fmt.cutoff} make the video; the rest just missed out ----"])
         headers = ["#", "Artist" if fmt.by_artist else "Song", "Points", "#1s", "Picks"]
         self.report.table(headers + (["Songs"] if fmt.by_artist else []), rows)
+
+    def _artists_in_the_video(self):
+        """Artists ranked by their songs' places in the video: #1 is worth `cutoff` points and the last place 1."""
+        cutoff = self.fmt.cutoff
+        songs: dict[str, list[tuple[SongKey, int]]] = {}  # each artist's songs in the video, best placed first
+        for placing in self.placings[:cutoff]:
+            artist = placing.tally.key[0]
+            if artist is not None:  # a pick typed without "//" has no artist (Data notes lists them)
+                songs.setdefault(artist, []).append((placing.tally.key, cutoff - placing.place + 1))
+        totals = sorted(((artist, sum(points for _, points in placed), placed) for artist, placed in songs.items()),
+                        key=lambda row: (-row[1], self.tallies.artist_name(row[0]).casefold()))
+        self.report.section(f"Artists by points in the Top {cutoff}",
+                            f"Each song scores {cutoff} points at #1 down to 1 at #{cutoff}; an artist's points "
+                            "are their songs' added together.")
+        self.report.table(["#", "Artist", "Points", "Songs"],
+                          [[rank, self.tallies.artist_name(artist), points,
+                            ", ".join(f"{self.tallies.title(key)} ({song_points})" for key, song_points in placed)]
+                           for rank, (artist, points, placed) in competition_ranks(totals, lambda row: row[1])])
 
     def _most_firsts(self):
         pool = self.tallies.artists if self.fmt.by_artist else self.tallies.songs
@@ -157,6 +181,20 @@ class RankedListReport:
         self.report.table(["#", "Member", "Shared", "By position"],
                           [[rank, member, f"{simple:.0f}%", f"{positional:.0f}%"]
                            for rank, (member, simple, positional) in competition_ranks(scores, lambda row: row[2])])
+
+    def _made_the_cutoff(self):
+        """How many of each member's ranked picks made the video, when it has more songs than a list."""
+        fmt = self.fmt
+        if not fmt.cutoff or fmt.cutoff <= fmt.ranked:
+            return  # the closest-to-the-Top-N section already says it
+        made = {placing.tally.key for placing in self.placings[:fmt.cutoff]}
+        counts = sorted(((member, sum(key in made for key in songs[:fmt.ranked]))
+                         for member, songs in self.lists.items()), key=lambda row: (-row[1], row[0].casefold()))
+        self.report.section(f"Picks in the overall Top {fmt.cutoff}",
+                            f"How many of each member's {fmt.ranked} ranked picks made the Top {fmt.cutoff}.")
+        self.report.table(["#", "Member", "Songs", "Share"],
+                          [[rank, member, count, f"{count / fmt.ranked:.0%}"]
+                           for rank, (member, count) in competition_ranks(counts, lambda row: row[1])])
 
     def _chart(self, out_dir: Path):
         fmt = self.fmt

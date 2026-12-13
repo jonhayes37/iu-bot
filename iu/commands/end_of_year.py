@@ -4,7 +4,7 @@ import logging
 import discord
 from db.bot import EndOfYearPost, EndOfYearPostKind, close_end_of_year, get_end_of_year_posts
 from db.hall_of_fame import get_all_hof_nominations, get_hof_ballots
-from db.hmas import get_active_hma_categories, get_hma_ballots
+from db.hmas import count_hma_voters, get_active_hma_categories, get_hma_ballots
 from db.top_songs import get_all_top_songs
 from ui.end_of_year import post_hub
 from ui.eoy_nominations import EOYNominationsHub
@@ -133,9 +133,9 @@ async def end_of_year_voting(interaction: discord.Interaction):
             "The nominations are in, and it's time to cast your official ballots for the "
             f"**{year} HallyU Music Awards** and the **{year} HallyU Hall of Fame** inductees!\n\n"
             "**Voting is done by a ranked ballot - submit your top 3 choices!**\n"
-            "• 🥇 1st Choice = 3 Points\n"
-            "• 🥈 2nd Choice = 2 Points\n"
-            "• 🥉 3rd Choice = 1 Point\n\n"
+            "🥇 1st Choice = 3 Points\n"
+            "🥈 2nd Choice = 2 Points\n"
+            "🥉 3rd Choice = 1 Point\n\n"
             "Click the buttons below to vote. You can change your votes at any time before the deadline!"
         ),
         color=discord.Color.blue()
@@ -164,6 +164,11 @@ def _results_section(title: str, ballots: list[tuple[str, str, str]]) -> tuple[l
     if tied:
         lines.append(f"⚠️ TIED FOR 1ST on every count: {', '.join(tied)}. Needs a tiebreaker.")
     return lines + [""], tied
+
+
+def _hma_voters_line(voters: int) -> str:
+    """How many people voted in the HMAs, for the results file and the reply."""
+    return f"HMA voters: {voters} {'person' if voters == 1 else 'people'} cast at least 1 ballot."
 
 
 @discord.app_commands.command(name='end-of-year-results',
@@ -199,10 +204,12 @@ async def end_of_year_results(interaction: discord.Interaction, year: int = None
         if tied:
             ties.append((category['name'], tied))
 
+    voters = _hma_voters_line(count_hma_voters(year))
     header = [
         f"🏆 {year} End of Year Results 🏆", "=" * 50,
         "Points: 1st choice = 3, 2nd = 2, 3rd = 1. Ties are broken by the most 1st choices, then 2nd, then 3rd.",
-        f"The top {RESULTS_PLACES} of each category. T marks nominees level on every count.", "",
+        f"The top {RESULTS_PLACES} of each category. T marks nominees level on every count.",
+        voters, "",
     ]
     if ties:
         header += ["⚠️ NEEDS A TIEBREAKER (tied for 1st on every count):"]
@@ -211,7 +218,7 @@ async def end_of_year_results(interaction: discord.Interaction, year: int = None
         header += ["✅ Every 1st place is decided."]
     header += ["", "=" * 50, ""]
 
-    summary = f"✅ Here are the **{year}** results."
+    summary = f"✅ Here are the **{year}** results.\n{voters}"
     if ties:
         summary += f"\n⚠️ Tied for 1st on every count: {', '.join(title for title, _ in ties)}."
     await interaction.followup.send(

@@ -9,6 +9,7 @@ with the chart for the Top 100 and the Top 15 So Far.
 | Video | Get the file with | Run |
 | --- | --- | --- |
 | End of year Top 100 | `/export-end-of-year-nominations` → `top_25_<year>.txt` | `uv run python -m stats.ranked_lists top_100 stats/data/top_100/top_25_2025.txt` |
+| Honourable mentions video (clip list) | the same command → `top_25_<year>.txt` and `honourable_mentions_<year>.txt` | `uv run python -m stats.honourable_mentions stats/data/top_100/top_25_2026.txt stats/data/top_100/honourable_mentions_2026.txt --seed N` |
 | Taste connections, end of year | the same file | `uv run python -m stats.connections top_100 stats/data/top_100/top_25_2025.txt` |
 | Top 15 So Far (mid-year) | `/export-lists <event_id>` → `<event_id>_stats.txt` | `uv run python -m stats.ranked_lists mid_year stats/data/mid_year/mid_year_2026_stats.txt` |
 | Taste connections, mid-year | the same file | `uv run python -m stats.connections mid_year stats/data/mid_year/mid_year_2026_stats.txt` |
@@ -41,6 +42,8 @@ and list it under **Data notes**. The `_urls.txt` files are the link sheets for 
 the stats don't read them.
 
 `stats/data/` holds an example of each export. The all-time file's member names are placeholders.
+The tests read the Top 100 report from their own fictional export, `tests/stats/testdata/top_25_2024.txt`,
+so adding or replacing files in `stats/data/` doesn't change them.
 
 ## How it counts
 
@@ -60,10 +63,36 @@ the stats don't read them.
   most common spelling. Spellings merged beyond capitals are listed under **Data notes**; add new
   nicknames to `ARTIST_ALIASES` in `common/normalize.py`.
 - **Closest lists** compares each pair of members by the share of songs in common, and again weighting
-  each shared song by how close the two lists placed it.
+  each shared song by how close the two lists placed it. **Closest to the overall Top 25** (or Top 15)
+  compares each member's list with the community's top songs the same two ways, and for the Top 100,
+  **Picks in the overall Top 100** gives how many of each member's 25 made the video, and what share.
+- **Artists by points in the Top 100** (and **in the Top 15** for the Top 15 So Far) scores each song in
+  the video by its place (100 points at #1 down to 1 at #100, or 15 down to 1) and adds up each artist's
+  songs, listing them as `Song (points)`. A collaboration counts for its whole credit (`A & B`), as
+  everywhere else in the stats, and a song typed without `//` has no artist, so it isn't counted. The
+  All-Time report doesn't have it, since it already ranks artists.
 - **Chains** (What Are You Listening To) link members whose lists share a song, each by a different
   song, to give the video an order. The search tries every arrangement, which is quick for the ~20
   lists a video gets.
+
+## Honourable mentions video
+
+`stats.honourable_mentions` makes the clip list for the honourable mentions video that goes with the Top
+100. Every member gets 4 slots: their 3 honourable mentions, except any that made the Top 100, topped up
+with the highest picks on **their own** Top 25 that didn't make it (so a member whose 3 honourable mentions
+all made the Top 100 gets their 4 highest picks outside it). A song in more than one member's slots is one
+clip crediting all of them, members in file order. The clips are listed A to Z by artist, one per line:
+
+```text
+Billlie - ZAP: DoctorQuackerzzz (HM), AdamShorts (#14)
+```
+
+`(HM)` marks an honourable mention and `(#14)` the song's place on that member's Top 25. The report then lists
+each member's 4 slots, the honourable mentions that made the Top 100 (with their place), and **Data notes**
+(spellings counted as one, an honourable mention also on the member's own Top 25, a member missing from
+one file, a member left with fewer than 4 slots). The Top 100 is the same ranking as `ranked_lists top_100`:
+pass that report's `--seed` so the places match. Without it, the script refuses only when the draw decides
+the cutoff, since that changes who's in the Top 100.
 
 ## HMA nominations
 
@@ -96,7 +125,7 @@ another (`Beast/Highlight` and `Highlight`).
 
 `stats.connections` shows how everyone's lists overlap. Run it for both the end of year Top 25 and the
 Top 15 So Far (it takes any ranked list file, with the same formats as `ranked_lists`; the mid-year
-honourable mention counts as a shared song). Besides the report, it saves four charts:
+honourable mention counts as a shared song). Besides the report, it saves seven charts:
 
 - **Taste network** (`*_taste_network.png`): each member is a dot, sized by how many members they share
   at least one song with. A line joins two members who share at least one song, thicker for more, and the
@@ -113,6 +142,11 @@ honourable mention counts as a shared song). Besides the report, it saves four c
   consensus. The community Top N is the points ranking from `ranked_lists`, with the same tiebreaks: when
   the draw decides its last places, **Data notes** gives the seed, and `--seed N` repeats it (pass the same
   seed as the ranked-list report to match its Top N).
+- **The same by artist** (`*_artist_network.png`, `*_shared_artists_map.png`, `*_artist_overlap_matrix.png`):
+  the network, map and matrix again with looser matching, where two members connect when they picked any
+  song by the same artist, even if not the same song. Someone may not love an artist's song enough to list
+  it, but still like the artist. A pick with no `//` has no artist, so it never matches here. These charts
+  find their own taste groups from the shared artists, so their colours don't line up with the song charts.
 
 **Taste groups** come from the data, not from any labels: community detection (Louvain, with a fixed seed
 so the same lists always give the same groups) splits the members so that people share more songs inside
@@ -124,7 +158,8 @@ split into three groups, the all-time lists into three with two members on their
 Are You Listening To into two. The report lists each group's members and the songs most of them picked,
 the songs picked across groups, the strongest pairs with their shared songs, each member's
 connections, and the table behind the community chart (songs shared, and the same weighted by how close
-each member ranked them to the community).
+each member ranked them to the community). It then gives the taste groups and strongest pairs by artist, and
+the pairs who share artists but no songs.
 
 Charts can't draw colour emoji, so names like "Alexrandia 🖤🩶🤍💜" appear as "Alexrandia" on them (the
 report keeps the full name). Korean, Japanese and Chinese titles are drawn with a fallback font when one
@@ -138,6 +173,7 @@ ways still counts as shared.
 | Module | What it does |
 | --- | --- |
 | `ranked_lists.py` | The Top 100, Top 15 So Far and All-Time Top 15 reports. `FORMATS` sets each video's picks, honourable mentions, cutoff and chart |
+| `honourable_mentions.py` | The honourable mentions video's clip list |
 | `hma_nominations.py` | The HMA nominations tally |
 | `hall_of_fame.py` | The Hall of Fame nominations ranking |
 | `waylt.py`, `waylt_all_time.py` | The What Are You Listening To reports |
@@ -146,7 +182,7 @@ ways still counts as shared.
 | `common/tally.py` | Counts points, picks and #1s; ranks with the tiebreaks |
 | `common/sections.py` | The sections every report shares (most picked songs and artists, data notes) |
 | `common/similarity.py`, `common/chains.py` | Closest lists; chains |
-| `connections.py`, `common/network.py`, `common/network_charts.py` | Taste connections: shared songs, taste groups, and the three charts |
+| `connections.py`, `common/network.py`, `common/network_charts.py` | Taste connections: shared songs (and artists), taste groups, and the charts |
 | `common/report.py` | Lays out the text report (aligned for Hangul and emoji) |
 | `common/plot.py` | The scatter chart. Labels are placed deterministically: each is measured and tried around its dot, nearest first, until it is clear of every dot, label, line and the legend. A label not right beside its dot gets a leader line. The network charts reuse it (`LabelPlacer`) |
 

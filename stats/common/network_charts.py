@@ -7,6 +7,9 @@ The three taste-connection charts:
   song pulled toward the members who picked it;
 - the overlap matrix: the exact number of shared songs for every pair.
 
+Each also draws the looser version that matches by artist (noun="artist", with Connections built from
+each member's artists): two members connect when they picked any song by the same artist.
+
 Colours are the taste groups (blue, orange, aqua: the three hues that stay distinct for colour-blind
 readers in any pairing), and every coloured mark is named, so colour is never the only cue.
 """
@@ -83,6 +86,11 @@ def song_size(lists: int) -> float:
     return (SONG_DIAMETER_PER_LIST * lists) ** 2
 
 
+def _a(noun: str) -> str:
+    """'a song', 'an artist'."""
+    return f"{'an' if noun[0] in 'aeiou' else 'a'} {noun}"
+
+
 def _legend(ax, connections: Connections, extra: Sequence[tuple[str, str]] = (), loc: str = "lower left"):
     """The taste groups ("Taste group 1", ...), then any extra (colour, label) entries."""
     handles = [Line2D([], [], marker="o", linestyle="", markersize=8, markerfacecolor=colour, markeredgecolor=SURFACE,
@@ -157,7 +165,8 @@ def _area(ax) -> Box:
     return ax.bbox.x0 + 3, ax.bbox.y0 + 3, ax.bbox.x1 - 3, ax.bbox.y1 - 3
 
 
-def taste_network(connections: Connections, *, title: str, path: Path) -> ChartResult:
+def taste_network(connections: Connections, *, title: str, path: Path, noun: str = "song") -> ChartResult:
+    """Members joined by how many songs (or, with noun="artist", artists) they share."""
     graph = connections.graph()
     pos = nx.spring_layout(graph, weight="weight", seed=LAYOUT_SEED, iterations=500)
     pos = _spread(pos, list(graph), min_distance=0.16)
@@ -165,9 +174,10 @@ def taste_network(connections: Connections, *, title: str, path: Path) -> ChartR
     sizes = {m: 50 + 22 * partners[m] for m in graph}
 
     fig, ax = _figure((12, 10))
-    _titles(fig, title, "Each dot is a member (size scales with how many people they share a song with).\nLines "
-                        f"join members who share {MIN_EDGE}+ songs (line thickness scales with # of shared songs).\n"
-                        "Members with more in common are drawn closer together, and colours are taste groups.")
+    _titles(fig, title, f"Each dot is a member (size scales with how many people they share {_a(noun)} with).\n"
+                        f"Lines join members who share {MIN_EDGE}+ {noun}s (line thickness scales with # of shared "
+                        f"{noun}s).\nMembers with more in common are drawn closer together, and colours are taste "
+                        "groups.")
     edges = sorted(((a, b, d["weight"]) for a, b, d in graph.edges(data=True) if d["weight"] >= MIN_EDGE),
                    key=lambda edge: edge[2])
     strongest = max((w for _, _, w in edges), default=1)
@@ -197,7 +207,8 @@ def taste_network(connections: Connections, *, title: str, path: Path) -> ChartR
 
 
 def shared_songs_map(connections: Connections, song_name: Callable[[object], str], *, title: str,
-                     path: Path, min_pickers: int = MIN_PICKERS_ON_MAP) -> ChartResult:
+                     path: Path, min_pickers: int = MIN_PICKERS_ON_MAP, noun: str = "song") -> ChartResult:
+    """Members around a ring and the songs (or, with noun="artist", artists) several of them picked."""
     ring = [m for group in connections.groups for m in group + [None]] + connections.ungrouped  # None: a gap
     ring = ring[:-1] if ring and ring[-1] is None else ring
     pickers: dict = {}
@@ -227,9 +238,10 @@ def shared_songs_map(connections: Connections, song_name: Callable[[object], str
         return GROUP_COLOURS[groups.pop()] if len(groups) == 1 and None not in groups else OTHER_COLOUR
 
     fig, ax = _figure(MAP_SIZE)
-    _titles(fig, title, f"Members are around the ring, with every song on {min_pickers} or more lists in the\n"
-                        f"middle (size scales with # of picks). Each song sits near the members who\n"
-                        f"picked it. A song coloured like a taste group was picked only inside that group.")
+    _titles(fig, title, f"Members are around the ring, with every {noun} on {min_pickers} or more lists in the\n"
+                        f"middle (size scales with # of lists). Each {noun} sits near the members who\n"
+                        f"picked it. {_a(noun).capitalize()} coloured like a taste group was picked only inside "
+                        "that group.")
     for song in songs:
         for member in pickers[song]:
             ax.plot([pos[("song", song)][0], places[member][0]], [pos[("song", song)][1], places[member][1]],
@@ -246,7 +258,7 @@ def shared_songs_map(connections: Connections, song_name: Callable[[object], str
     ax.set_xlim(-MAP_LIMITS[0], MAP_LIMITS[0])
     ax.set_ylim(-MAP_LIMITS[1], MAP_LIMITS[1])
     ax.set_aspect("equal")
-    legend = _legend(ax, connections, [(OTHER_COLOUR, "Song picked across groups")], loc="upper right")
+    legend = _legend(ax, connections, [(OTHER_COLOUR, f"{noun.capitalize()} picked across groups")], loc="upper right")
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
 
@@ -378,7 +390,8 @@ def _ink_on(colour) -> str:
     return "#ffffff" if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 else INK
 
 
-def overlap_matrix(connections: Connections, *, title: str, path: Path) -> Path:
+def overlap_matrix(connections: Connections, *, title: str, path: Path, noun: str = "song") -> Path:
+    """The number of songs (or, with noun="artist", artists) every pair shares."""
     order = [m for group in connections.groups for m in group] + connections.ungrouped
     breaks = set()  # positions where a new group starts get a gap
     position = 0
@@ -411,7 +424,7 @@ def overlap_matrix(connections: Connections, *, title: str, path: Path) -> Path:
     FigureCanvasAgg(fig)
     ax = fig.add_axes((left / width, below / height, grid / width, grid / height))
     ax.set_facecolor(SURFACE)
-    _titles(fig, title, "How many songs each pair both picked (darker means more in common).\n"
+    _titles(fig, title, f"How many {noun}s each pair both picked (darker means more in common).\n"
                         "Members are grouped by taste.")
     for row, a in enumerate(order):
         for col, b in enumerate(order):

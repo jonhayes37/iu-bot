@@ -130,7 +130,8 @@ class TestVotingHub:
         assert hub.embed.title == "2026 End of Year Voting is Live!"
         description = hub.embed.description
         assert "**2026 HallyU Music Awards** and the **2026 HallyU Hall of Fame**" in description
-        assert "🥇 1st Choice = 3 Points" in description and "🥉 3rd Choice = 1 Point" in description
+        assert "🥇 1st Choice = 3 Points\n🥈 2nd Choice = 2 Points\n🥉 3rd Choice = 1 Point\n" in description
+        assert "•" not in description
         assert isinstance(hub.kwargs["view"], EOYVotingHub)
         assert admin_interaction.sent[0].content == "End of Year Voting posted successfully!"
 

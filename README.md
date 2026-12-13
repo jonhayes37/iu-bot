@@ -83,8 +83,8 @@ per person. Sold-out items (ones you've hit the limit on) are shown struck throu
 | `/purchase item_id` | Everyone | `#merch-booth` | Buys one of an item using its code |
 | `/purchase-history` | Everyone | `#merch-booth` | Shows everything you've bought |
 | `/add-merch item_id name description price [max_per_user]` | Admin | `#dispatch-news` | Adds an item, or updates it if the code already exists. Codes are up to 32 characters, names 100 and descriptions 500, so the booth always fits on screen |
-| `/modify-balance member amount reason` | Admin | `#dispatch-news` | Adds or removes hearts (use a negative amount to remove) |
-| `/random-award users amount reason` | Admin | `#dispatch-news` | Picks a random winner from the mentioned users and awards them hearts |
+| `/modify-balance users amount reason` | Admin | `#dispatch-news` | Adds or removes the same number of hearts for every mentioned user, each counted once (use a negative amount to remove); everyone is tagged |
+| `/random-award users amount reason` | Admin | `#dispatch-news` | Picks a random winner from the mentioned users (each counted once) and awards them hearts; the announcement lists everyone who could have won |
 | `/draw-raffle` | Admin | `#dispatch-news` | Draws a winner from everyone holding `RAFFLE` items (more tickets, better odds), announces them, and resets the tickets |
 
 ## Listen Game
@@ -238,7 +238,7 @@ ranked: 1st choice is worth 3 points, 2nd choice 2, and 3rd choice 1.
 Once final voting is over, `/end-of-year-close` closes the year: every end of year post's buttons are
 greyed out, and any button, form or ballot still open for that year refuses. It
 can't be undone from Discord. `/end-of-year-results` then exports the top 5 of the Hall of Fame and
-every HMA category. Ties on points go to the nominee with the most 1st choices, then 2nd, then 3rd;
+every HMA category, with how many people cast at least one HMA ballot. Ties on points go to the nominee with the most 1st choices, then 2nd, then 3rd;
 nominees level on every count share a place (marked `T`), and a full tie for 1st is flagged at the
 top of the file for a tiebreaker.
 
@@ -257,7 +257,7 @@ top of the file for a tiebreaker.
 | `/remove-hma-category category_id` | Admin | Removes an HMA category from nominations, the ballot and the results, keeping its data |
 | `/end-of-year-voting` | Admin | Posts the voting buttons |
 | `/end-of-year-close` | Admin | Closes the year's festivities and greys out the buttons on its suggestions, nominations and voting posts |
-| `/end-of-year-results [year]` | Admin | Exports the top 5 in the Hall of Fame and every HMA category, with tiebreaks applied and full ties for 1st flagged |
+| `/end-of-year-results [year]` | Admin | Exports the top 5 in the Hall of Fame and every HMA category and the number of HMA voters, with tiebreaks applied and full ties for 1st flagged |
 
 ## Secret polls
 

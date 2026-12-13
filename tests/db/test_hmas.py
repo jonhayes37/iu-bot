@@ -12,7 +12,7 @@ from db.initialize import initialize_databases
 from db.hmas import (
     MAX_CATEGORIES_PER_FAMILY, AddCategoryResult, RemoveCategoryResult,
     add_category, get_active_hma_categories, get_all_category_suggestions,
-    get_current_categories_by_family, get_hma_ballots, get_hma_final_nominees,
+    count_hma_voters, get_current_categories_by_family, get_hma_ballots, get_hma_final_nominees,
     get_user_category_suggestion, get_user_hma_votes, get_user_nominations, get_yearly_export_data, remove_category,
     replace_user_nominations, save_category_suggestion, save_hma_vote, set_final_nominees
 )
@@ -395,3 +395,25 @@ class TestBallots:
 
         assert sorted(ballots["soty"]) == [("A", "B", "C"), ("B", "A", "C")]
         assert ballots["aoty"] == [("X", "Y", "Z")]
+
+
+class TestCountVoters:
+    """count_hma_voters counts the people who cast at least one ballot."""
+
+    def test_no_votes(self):
+        assert count_hma_voters(2026) == 0
+
+    def test_each_voter_counts_once_for_the_year(self):
+        save_hma_vote(2026, 1, "soty", "A", "B", "C")
+        save_hma_vote(2026, 1, "aoty", "X", "Y", "Z")
+        save_hma_vote(2026, 2, "soty", "B", "A", "C")
+        save_hma_vote(2025, 3, "soty", "Old", "Older", "Oldest")
+
+        assert count_hma_voters(2026) == 2
+
+    def test_votes_only_in_a_removed_category_are_left_out(self):
+        save_hma_vote(2026, 1, "soty", "A", "B", "C")
+        save_hma_vote(2026, 2, "best_band", "DAY6", "LUCY", "QWER")
+        remove_category("best_band")
+
+        assert count_hma_voters(2026) == 1

@@ -62,7 +62,7 @@ async def test_ranks_by_points_and_shows_the_counts(admin_interaction):
 
     filename, text = _file(reply)
     assert filename == "2026_end_of_year_results.txt"
-    assert reply.content == "✅ Here are the **2026** results."
+    assert reply.content == "✅ Here are the **2026** results.\nHMA voters: 3 people cast at least 1 ballot."
     assert _section(text, "Song of the Year") == [
         "### Song of the Year (3 ballots) ###",
         "1. A: 8 points (1st: 2, 2nd: 1, 3rd: 0)",
@@ -107,7 +107,8 @@ async def test_a_full_tie_for_first_is_flagged_everywhere(admin_interaction):
         "⚠️ TIED FOR 1ST on every count: A, B. Needs a tiebreaker.",
     ]
     assert "⚠️ NEEDS A TIEBREAKER (tied for 1st on every count):\n- Song of the Year: A, B\n" in text
-    assert reply.content == "✅ Here are the **2026** results.\n⚠️ Tied for 1st on every count: Song of the Year."
+    assert reply.content == ("✅ Here are the **2026** results.\nHMA voters: 2 people cast at least 1 ballot.\n"
+                             "⚠️ Tied for 1st on every count: Song of the Year.")
 
 
 async def test_a_decided_year_says_so(admin_interaction):
@@ -130,6 +131,36 @@ async def test_the_hall_of_fame_comes_first_then_each_family(admin_interaction):
     assert _section(text, "HallyU Hall of Fame")[:2] == ["### HallyU Hall of Fame (2 ballots) ###",
                                                        "T1. BTS: 5 points (1st: 1, 2nd: 1, 3rd: 0)"]
     assert _section(text, "Best Girl Group")[0] == "### Best Girl Group (1 ballot) ###"
+
+
+async def test_counts_each_hma_voter_once_and_leaves_out_the_hall_of_fame(admin_interaction):
+    save_hma_vote(2026, 1, "soty", "A", "B", "C")
+    save_hma_vote(2026, 1, "aoty", "X", "Y", "Z")
+    save_hma_vote(2026, 2, "best_gg", "IVE", "aespa", "NewJeans")
+    save_hma_vote(2025, 3, "soty", "Old", "Older", "Oldest")
+    save_hof_vote(2026, 4, "IU", "BTS", "EXO")
+
+    reply = await _results(admin_interaction)
+
+    _, text = _file(reply)
+    assert "HMA voters: 2 people cast at least 1 ballot." in text.splitlines()
+    assert "HMA voters: 2 people cast at least 1 ballot." in reply.content
+
+
+async def test_a_single_voter_is_one_person(admin_interaction):
+    _vote("soty", ("A", "B", "C"))
+
+    _, text = _file(await _results(admin_interaction))
+
+    assert "HMA voters: 1 person cast at least 1 ballot." in text.splitlines()
+
+
+async def test_hall_of_fame_votes_alone_mean_no_hma_voters(admin_interaction):
+    save_hof_vote(2026, 1, "IU", "BTS", "EXO")
+
+    _, text = _file(await _results(admin_interaction))
+
+    assert "HMA voters: 0 people cast at least 1 ballot." in text.splitlines()
 
 
 async def test_a_category_without_votes_says_so(admin_interaction):

@@ -11,12 +11,17 @@ any ranked list file works). Saves four charts and a report in stats/output/:
 - <file>_overlap_matrix.png: the number of shared songs for every pair;
 - <file>_consensus_target.png: how close each member's ranked picks came to the community's Top 15/25.
 
+The network, map and matrix are drawn a second time matching by artist instead of song (two members
+connect when they picked any song by the same artist), as <file>_artist_network.png,
+<file>_shared_artists_map.png and <file>_artist_overlap_matrix.png.
+
 The community Top N is ranked as in stats.ranked_lists, ties included: `--seed N` repeats a draw there.
 """
 
 import argparse
 import random
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,7 +51,10 @@ def build_report(fmt_name: str, path: Path, out_dir: Path, seed: int = 1) -> Rep
     fmt = FORMATS[fmt_name]
     submissions = load_lists(path, expected_count=fmt.ranked + fmt.honourable)
     tallies = Tallies(submissions, ranked=fmt.ranked)
-    connections = connect({s.user: [song_of(p) for p in s.picks] for s in submissions})
+    songs = {s.user: [song_of(p) for p in s.picks] for s in submissions}
+    connections = connect(songs)
+    # The same, but any song by the same artist counts (a pick with no "//" has no artist to match)
+    artists = connect({user: [artist for artist, _ in picks if artist is not None] for user, picks in songs.items()})
     placings = rank_by_points(tallies.songs.values(), random.Random(seed))
     community = [placing.tally.key for placing in placings[:fmt.ranked]]
     alignments = [Alignment(s.user, len({song_of(p) for p in s.picks[:fmt.ranked]} & set(community)),
@@ -62,13 +70,16 @@ def build_report(fmt_name: str, path: Path, out_dir: Path, seed: int = 1) -> Rep
     report = Report(f"Taste connections: {video}", f"Source: {path.name}",
                     f"{len(members)} members, {pairs} pairs: {len(connections.shared)} pairs share at least one "
                     f"song, {pairs - len(connections.shared)} share none",
-                    f"On average a pair shares {total_shared / pairs if pairs else 0:.1f} songs")
-    _groups(report, connections, tallies)
+                    f"On average a pair shares {total_shared / pairs if pairs else 0:.1f} songs",
+                    f"Matching by artist instead: {len(artists.shared)} pairs share at least one artist, "
+                    f"{len(artists.shared.keys() - connections.shared.keys())} of them no song")
+    _groups(report, connections, tallies.song_name)
     _bridges(report, connections, tallies)
-    _strongest(report, connections, tallies)
+    _strongest(report, connections, tallies.song_name)
     _members(report, connections)
     _alignment(report, connections, alignments, fmt.ranked)
-    _charts(report, connections, tallies, video, out_dir / path.stem, alignments, fmt.ranked)
+    _artist_connections(report, artists, connections, tallies)
+    _charts(report, connections, artists, tallies, video, out_dir / path.stem, alignments, fmt.ranked)
     data_notes(report, tallies, *([f"The last places of the community Top {fmt.ranked} were tied and decided by the "
                                    f"random draw (seed {seed}; add --seed {seed} to repeat it)."]
                                   if cutoff_drawn else []))
@@ -80,20 +91,21 @@ def _group_label(connections: Connections, member: str) -> str:
     return "-" if group is None else f"{group + 1} ({GROUP_NAMES[group]})"
 
 
-def _groups(report: Report, connections: Connections, tallies: Tallies):
-    report.section("Taste groups", "Members who share more songs with each other than with everyone else, found by "
-                                   "community detection. Each group's shared favourites are the songs most of its "
-                                   "members picked.")
+def _groups(report: Report, connections: Connections, name: Callable[[object], str], noun: str = "song"):
+    title = "Taste groups" if noun == "song" else f"Taste groups by {noun}"
+    report.section(title, f"Members who share more {noun}s with each other than with everyone else, found by "
+                          f"community detection. Each group's shared favourites are the {noun}s most of its "
+                          "members picked.")
     for number, group in enumerate(connections.groups, start=1):
         report.line()
         report.line(f"Group {number} ({GROUP_NAMES[number - 1]}): {', '.join(group)}")
-        for song, count in group_favourites(connections, group)[:FAVOURITES_PER_GROUP]:
-            report.line(f"  {count} of {len(group)}: {tallies.song_name(song)}")
+        for key, count in group_favourites(connections, group)[:FAVOURITES_PER_GROUP]:
+            report.line(f"  {count} of {len(group)}: {name(key)}")
     if connections.ungrouped:
         report.line()
         report.line(f"In no group: {', '.join(connections.ungrouped)}")
     if not connections.groups:
-        report.line("No groups: nobody shares a song.")
+        report.line(f"No groups: nobody shares {'a' if noun == 'song' else 'an'} {noun}.")
 
 
 def _bridges(report: Report, connections: Connections, tallies: Tallies):
@@ -103,12 +115,28 @@ def _bridges(report: Report, connections: Connections, tallies: Tallies):
     report.table(["Song", "Groups", "Picks"], rows)
 
 
-def _strongest(report: Report, connections: Connections, tallies: Tallies):
-    pairs = sorted(connections.shared.items(), key=lambda item: (-len(item[1]), sorted(item[0])))
-    report.section("Strongest connections", "The pairs with the most songs in common.")
-    report.table(["Pair", "Shared", "Songs"],
-                 [[" ↔ ".join(sorted(pair, key=connections.members.index)), len(songs),
-                   ", ".join(tallies.song_name(s) for s in songs)] for pair, songs in pairs[:STRONGEST_PAIRS]])
+def _pair_rows(connections: Connections, shared: dict, name: Callable[[object], str]) -> list[list]:
+    """Pair, how many they share and what, most shared first (by name when level)."""
+    pairs = sorted(shared.items(), key=lambda item: (-len(item[1]), sorted(item[0])))
+    return [[" ↔ ".join(sorted(pair, key=connections.members.index)), len(keys), ", ".join(name(k) for k in keys)]
+            for pair, keys in pairs[:STRONGEST_PAIRS]]
+
+
+def _strongest(report: Report, connections: Connections, name: Callable[[object], str], noun: str = "song"):
+    title = "Strongest connections" if noun == "song" else f"Strongest {noun} connections"
+    report.section(title, f"The pairs with the most {noun}s in common.")
+    report.table(["Pair", "Shared", f"{noun.capitalize()}s"], _pair_rows(connections, connections.shared, name))
+
+
+def _artist_connections(report: Report, artists: Connections, songs: Connections, tallies: Tallies):
+    """The taste groups and pairs again, counting two members as connected when they picked the same artist."""
+    _groups(report, artists, tallies.artist_name, noun="artist")
+    _strongest(report, artists, tallies.artist_name, noun="artist")
+    only = {pair: keys for pair, keys in artists.shared.items() if pair not in songs.shared}
+    report.section("Connected by artist, not by song",
+                   f"Pairs who picked none of the same songs but some of the same artists ({len(only)} pairs), "
+                   "most artists in common first.")
+    report.table(["Pair", "Shared", "Artists"], _pair_rows(artists, only, tallies.artist_name))
 
 
 def _members(report: Report, connections: Connections):
@@ -134,8 +162,8 @@ def _alignment(report: Report, connections: Connections, alignments: list[Alignm
                   for rank, a in competition_ranks(ordered, lambda a: a.shared)])
 
 
-def _charts(report: Report, connections: Connections, tallies: Tallies, video: str, stem: Path,
-            alignments: list[Alignment], top_n: int):
+def _charts(report: Report, connections: Connections, artists: Connections, tallies: Tallies, video: str,
+            stem: Path, alignments: list[Alignment], top_n: int):
     report.section("Charts")
     results = [
         taste_network(connections, title=f"Nearest Neighbours - {video}",
@@ -145,16 +173,24 @@ def _charts(report: Report, connections: Connections, tallies: Tallies, video: s
         consensus_target(connections, {a.member: a.shared for a in alignments}, top_n,
                          title=f"Closest to the Community - {video}",
                          path=stem.with_name(f"{stem.name}_consensus_target.png")),
+        taste_network(artists, title=f"Nearest Neighbours by Artist - {video}",
+                      path=stem.with_name(f"{stem.name}_artist_network.png"), noun="artist"),
+        shared_songs_map(artists, tallies.artist_name, title=f"Artist Connections - {video}",
+                         path=stem.with_name(f"{stem.name}_shared_artists_map.png"), noun="artist"),
     ]
-    matrix = overlap_matrix(connections, title=f"Overlap Matrix - {video}",
-                            path=stem.with_name(f"{stem.name}_overlap_matrix.png"))
+    matrices = [overlap_matrix(connections, title=f"Overlap Matrix - {video}",
+                               path=stem.with_name(f"{stem.name}_overlap_matrix.png")),
+                overlap_matrix(artists, title=f"Artist Overlap Matrix - {video}",
+                               path=stem.with_name(f"{stem.name}_artist_overlap_matrix.png"), noun="artist")]
     for result in results:
         report.line(f"Saved {result.path}")
         for label in result.crowded:
             report.line(f"  Couldn't find a clear spot for the label {label!r}; it overlaps something.")
-    report.line(f"Saved {matrix}")
-    report.line(f"(The network draws pairs sharing {MIN_EDGE}+ songs; the map shows songs on {MIN_PICKERS_ON_MAP}+ "
-                "lists.)")
+    for matrix in matrices:
+        report.line(f"Saved {matrix}")
+    report.line(f"(The networks draw pairs sharing {MIN_EDGE}+ songs or artists; the maps show songs or artists on "
+                f"{MIN_PICKERS_ON_MAP}+ lists. The artist charts have their own taste groups, so their colours "
+                "don't match the song charts'.)")
 
 
 def main(argv: list[str] | None = None) -> int:
