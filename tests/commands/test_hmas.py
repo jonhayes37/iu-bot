@@ -87,7 +87,7 @@ class TestSetNominees:
         await hma_set_nominees.callback(admin_interaction, "soty",
                                         "IVE - HEYA | aespa - Supernova | IU - Love wins all ")
 
-        assert get_hma_final_nominees(2026, "soty") == ["IU - Love wins all", "IVE - HEYA", "aespa - Supernova"]
+        assert get_hma_final_nominees(2026, "soty") == ["aespa - Supernova", "IU - Love wins all", "IVE - HEYA"]
         assert admin_interaction.sent[0].content == (
             "✅ **Saved 3 nominees for `soty` (2026)!**\n\n• IVE - HEYA\n• aespa - Supernova\n• IU - Love wins all")
 
@@ -157,7 +157,7 @@ class TestSetNominees:
 
         await hma_set_nominees.callback(admin_interaction, "soty", "IVE | aespa | IU")
 
-        assert get_hma_final_nominees(2026, "soty") == ["IU", "IVE", "aespa"]
+        assert get_hma_final_nominees(2026, "soty") == ["aespa", "IU", "IVE"]
         assert "(2026)" in admin_interaction.sent[0].content
 
 

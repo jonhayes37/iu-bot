@@ -44,7 +44,7 @@ class TestNominationsHub:
         assert "**3. HallyU Hall of Fame:** Nominate the K-Pop legends who deserve to be in our 2026 class of " \
             "inductees!" in hub.embed.description
         assert isinstance(hub.kwargs["view"], EOYNominationsHub)
-        assert button_labels(hub.kwargs["view"]) == ["Submit 2026 Top 25 Songs", "2026 HMA Nominations",
+        assert button_labels(hub.kwargs["view"]) == ["Top 25 Songs of 2026", "2026 HMA Nominations",
                                                      "2026 HallyU Hall of Fame"]
 
     async def test_in_december_it_is_still_for_the_year_being_celebrated(self, admin_interaction, frozen_time):

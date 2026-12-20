@@ -212,7 +212,7 @@ class TestSeededInductees:
         assert len(hall_of_famers) == 18
         assert {year: sum(1 for i in hall_of_famers if i.year_inducted == year) for year in range(2020, 2026)} == \
             dict.fromkeys(range(2020, 2026), 3)
-        assert hall_of_famers[:3] == [Inductee("Boa", 2020), Inductee("BTS", 2020), Inductee("Girls' Generation", 2020)]
+        assert hall_of_famers[:3] == [Inductee("BoA", 2020), Inductee("BTS", 2020), Inductee("Girls' Generation", 2020)]
         assert find_hall_of_famer("Kenzie") == Inductee("Kenzie", 2025)
 
     def test_one_lifetime_achiever_a_year_from_2020_to_2025(self):

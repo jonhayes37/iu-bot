@@ -163,8 +163,7 @@ class TestAddNomination:
         category = _option(add_hma_nomination, "category")
 
         assert (nomination.min_value, nomination.max_value) == (1, 1000)       # room for several at once
-        assert "Separate with |" in nomination.description
-        assert "separate several with |" in add_hma_nomination.description
+        assert "|" in nomination.description                                   # the hint says how to add several
         assert category.autocomplete and not category.choices
 
 

@@ -218,7 +218,7 @@ class TestButtons:
     async def test_the_top_25_button(self):
         button = Top25Button(2026)
 
-        assert (button.item.custom_id, button.item.label) == ("btn_top25_2026", "Submit 2026 Top 25 Songs")
+        assert (button.item.custom_id, button.item.label) == ("btn_top25_2026", "Top 25 Songs of 2026")
 
     async def test_the_hall_of_fame_button(self):
         button = HallOfFameNominationButton(2026)
@@ -282,7 +282,7 @@ class TestButtons:
 
         listing = interaction.response.send_modal.await_args.args[0].children[0]
         assert listing.content.splitlines()[1:] == [
-            "**2020:** Boa, BTS, Girls' Generation",
+            "**2020:** BoA, BTS, Girls' Generation",
             "**2021:** Bigbang, KARA, SHINee",
             "**2022:** IU, Psy, Twice",
             "**2023:** 2NE1, Blackpink, Seventeen",
@@ -303,4 +303,4 @@ async def test_the_hub_holds_both_buttons_and_never_times_out():
     hub = EOYNominationsHub(2026)
 
     assert hub.timeout is None
-    assert button_labels(hub) == ["Submit 2026 Top 25 Songs", "2026 HMA Nominations", "2026 HallyU Hall of Fame"]
+    assert button_labels(hub) == ["Top 25 Songs of 2026", "2026 HMA Nominations", "2026 HallyU Hall of Fame"]
