@@ -14,7 +14,7 @@ All code lives in `iu/` and imports are **relative to `iu/`** (`from db.lists im
 - `ui/` — discord `View`/`Modal` classes and dynamic buttons, plus `bracket_renderer.py` (Playwright + Jinja2 -> PNG). `ui/base.py` has `SafeView`, `SafeModal`, `reports_errors` and `report_interaction_error`, the one place errors are reported to users.
 - `tasks/` — `tasks.loop` background jobs (listen game reminders, tournament resolution, scheduled events, closing secret polls, the status refresh that takes down an expired status, the heartbeat).
 - `triggers/` — event-driven handlers called from `bot.py` (`on_message`, member join, reactions, ...).
-- `services/` — `youtube.py` (YouTube Data API client, one client per thread; the HTTP layer isn't thread-safe), and the listen game helpers: `listen_game.py` (`require_active_round`, `send_dm`, `update_submission_tracker`), `listen_game_playlist.py`, `listen_game_reveal.py`.
+- `services/` — `youtube.py` (YouTube Data API client, one client per thread; the HTTP layer isn't thread-safe), `hma_categories.py` (the active HMA categories held in memory for the category suggestions; loaded in `setup_hook`, call `forget_categories()` after changing the categories), and the listen game helpers: `listen_game.py` (`require_active_round`, `send_dm`, `update_submission_tracker`), `listen_game_playlist.py`, `listen_game_reveal.py`.
 - `utils/` — pure helpers (`strings.py`, `validation.py`, `end_of_year.py`).
 
 Outside `iu/`, `stats/` is a separate package (imported as `stats.common...`, run with `uv run python -m stats.<script>` from the repo root) that makes the community stats for the list videos from the files `/export-lists` and `/export-end-of-year-nominations` write. It isn't part of the bot or the Docker image; see [stats/README.md](stats/README.md). Both exports head each list with `--- username ---`, which `stats/common/parsing.py` relies on, so keep the two in step if you change an export's layout.
@@ -86,7 +86,7 @@ CI should be green: it runs the whole suite (about 20 seconds) and requires 98% 
 
 [tests/conftest.py](tests/conftest.py) holds the fixtures and [tests/testsupport/fakes.py](tests/testsupport/fakes.py) the fake Discord objects. Check them before writing new helpers.
 
-**Safety nets (autouse, nothing to ask for):** every test starts with the bot's environment variables cleared (no real `.env`, no real database paths); using the real YouTube API raises `AssertionError`; launching Chromium is refused (`render_html_to_image` then returns `None`, like a render failure).
+**Safety nets (autouse, nothing to ask for):** every test starts with the bot's environment variables cleared (no real `.env`, no real database paths) and no HMA categories held in memory (a test that changes the categories directly in the database after they've been read calls `forget_categories()`); using the real YouTube API raises `AssertionError`; launching Chromium is refused (`render_html_to_image` then returns `None`, like a render failure).
 
 **Tools to ask for by name:**
 

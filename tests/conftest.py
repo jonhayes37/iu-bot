@@ -2,8 +2,8 @@
 
 Two kinds live here:
 
-* Safety nets (autouse): every test starts with no configuration, and can't reach the real
-  YouTube API or launch Chromium by accident.
+* Safety nets (autouse): every test starts with no configuration and no HMA categories held in
+  memory, and can't reach the real YouTube API or launch Chromium by accident.
 * Tools tests ask for by name: temporary databases, a query helper, frozen time, and factories
   for the Discord objects the bot works with.
 """
@@ -20,6 +20,7 @@ from freezegun import freeze_time
 from config import Database
 from db.initialize import initialize_databases
 from services import youtube
+from services.hma_categories import forget_categories
 from testsupport import fakes
 from ui import bracket_renderer
 
@@ -61,6 +62,14 @@ def _no_real_browser(monkeypatch):
         raise AssertionError("A test tried to launch Chromium; use the fake_bracket_render fixture.")
 
     monkeypatch.setattr("ui.bracket_renderer._browser_cache.browser", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_held_hma_categories():
+    """Forgets the HMA categories kept in memory, so no test sees another test's database."""
+    forget_categories()
+    yield
+    forget_categories()
 
 
 # --- Databases ---------------------------------------------------------------------------------

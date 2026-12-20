@@ -13,6 +13,7 @@ from bot import COMMAND_OUT_OF_DATE, IUBot, on_app_command_error
 from commands.registry import all_commands
 from config import Channel, Database
 from db.bot import save_bot_status_db
+from services.hma_categories import find_category, load_categories
 from ui.base import DATABASE_ERROR
 from ui.eoy_nominations import HallOfFameNominationButton, Top25Button
 from ui.eoy_voting import HallOfFameVoteButton, HMAVoteButton
@@ -44,7 +45,7 @@ class TestCreation:
 
     async def test_every_command_in_the_commands_package_is_registered(self, bot):
         assert {c.name for c in bot.tree.get_commands()} == {c.name for c in all_commands()}
-        assert len(bot.tree.get_commands()) == 53
+        assert len(bot.tree.get_commands()) == 56
 
     async def test_command_errors_are_reported_by_the_shared_handler(self, bot):
         assert bot.tree.on_error is on_app_command_error
@@ -169,6 +170,25 @@ class TestStartup:
         started.tree.sync.assert_awaited_once_with()
         started.tree.copy_global_to.assert_not_called()
         assert "Global sync triggered" in caplog.text
+
+    async def test_the_hma_categories_are_loaded_for_the_suggestions(self, started, databases, monkeypatch):
+        databases(Database.HMAS)
+        load = mock.Mock(wraps=load_categories)
+        monkeypatch.setattr(bot_module, "load_categories", load)
+
+        await started.setup_hook()
+
+        load.assert_called_once_with()
+        assert find_category("soty")["name"] == "Song of the Year"
+
+    async def test_failing_to_load_the_hma_categories_is_logged_and_does_not_stop_the_bot_starting(self, started,
+                                                                                                    caplog):
+        # No database configured
+        with caplog.at_level(logging.ERROR, logger="iu-bot"):
+            await started.setup_hook()
+
+        assert "Couldn't load the HMA categories at startup" in caplog.text
+        started.tree.sync.assert_awaited_once()
 
     async def test_a_failed_sync_is_logged_and_does_not_stop_the_bot_starting(self, started, monkeypatch, caplog):
         monkeypatch.setenv("DISCORD_GUILD", "12345")

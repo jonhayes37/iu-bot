@@ -65,11 +65,16 @@ def nomination_pages(categories: list[dict]) -> list[NominationPage]:
     return pages
 
 
+def clean_nominee(line: str) -> str:
+    """One nominee as typed, without spaces at either end or a list marker ("1. ", "- ") in front."""
+    return LINE_MARKER.sub("", line.strip()).strip()
+
+
 def parse_nominees(text: str) -> list[str]:
     """One nominee per line: blank lines and repeats (ignoring case) are dropped, and list markers removed."""
     nominees, seen = [], set()
     for line in text.splitlines():
-        nominee = LINE_MARKER.sub("", line.strip()).strip()
+        nominee = clean_nominee(line)
         if nominee and nominee.casefold() not in seen:
             seen.add(nominee.casefold())
             nominees.append(nominee)

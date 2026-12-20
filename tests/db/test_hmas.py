@@ -10,8 +10,9 @@ import pytest
 from config import Database
 from db.initialize import initialize_databases
 from db.hmas import (
-    MAX_CATEGORIES_PER_FAMILY, AddCategoryResult, RemoveCategoryResult,
-    add_category, get_active_hma_categories, get_all_category_suggestions,
+    MAX_CATEGORIES_PER_FAMILY, AddCategoryResult, AddNominationResult, RemoveCategoryResult, UserNomination,
+    add_category, add_user_nominations, get_active_hma_categories, get_user_nomination_entries,
+    remove_user_nomination, get_all_category_suggestions,
     count_hma_voters, get_current_categories_by_family, get_hma_ballots, get_hma_final_nominees,
     get_user_category_suggestion, get_user_hma_votes, get_user_nominations, get_yearly_export_data, remove_category,
     replace_user_nominations, save_category_suggestion, save_hma_vote, set_final_nominees
@@ -105,6 +106,117 @@ class TestUserNominations:
             replace_user_nominations(2026, 1, {"soty": ["IVE - HEYA"], "not_a_category": ["x"]})
 
         assert query(Database.HMAS, "SELECT * FROM hma_nominations") == []
+
+
+def _add_one(year, user_id, category_id, text, max_category_length):
+    [result] = add_user_nominations(year, user_id, category_id, [text], max_category_length)
+    return result
+
+
+class TestAddNominations:
+    """add_user_nominations adds picks after the member's others, within what the form's box holds."""
+
+    def test_picks_are_added_after_the_others_and_fill_in_the_form(self):
+        _nominate(2027, 1, ["soty"], "IVE - HEYA")
+
+        assert _add_one(2027, 1, "soty", "aespa - Supernova", 1000) is AddNominationResult.ADDED
+        assert _add_one(2027, 1, "aoty", "IU - The Winning", 1000) is AddNominationResult.ADDED
+
+        assert get_user_nominations(2027, 1) == {"soty": ["IVE - HEYA", "aespa - Supernova"],
+                                                 "aoty": ["IU - The Winning"]}
+
+    def test_a_pick_already_saved_in_that_category_is_not_added_again_ignoring_case(self, query):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+
+        assert _add_one(2027, 1, "soty", "ive - heya", 1000) is AddNominationResult.ALREADY_NOMINATED
+        assert len(query(Database.HMAS, "SELECT * FROM hma_nominations")) == 1
+
+    def test_the_same_pick_can_go_in_another_category_another_year_or_from_another_member(self):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+
+        for year, user_id, category_id in [(2027, 1, "mvoty"), (2028, 1, "soty"), (2027, 2, "soty")]:
+            assert _add_one(year, user_id, category_id, "IVE - HEYA", 1000) is AddNominationResult.ADDED
+
+    def test_a_pick_that_would_overfill_the_box_is_refused(self):
+        _add_one(2027, 1, "soty", "a" * 10, 21)
+
+        # One per line: 10 + the line break + 10 fits exactly, one more character doesn't
+        assert _add_one(2027, 1, "soty", "b" * 11, 21) is AddNominationResult.CATEGORY_FULL
+        assert _add_one(2027, 1, "soty", "b" * 10, 21) is AddNominationResult.ADDED
+        assert get_user_nominations(2027, 1) == {"soty": ["a" * 10, "b" * 10]}
+
+    @pytest.mark.parametrize("category_id", ["nope", "best_band"])
+    def test_an_unknown_or_removed_category_saves_nothing(self, query, category_id):
+        remove_category("best_band")
+
+        assert _add_one(2027, 1, category_id, "IVE", 1000) is AddNominationResult.NO_SUCH_CATEGORY
+        assert query(Database.HMAS, "SELECT * FROM hma_nominations") == []
+
+    def test_several_at_once_are_added_in_order_with_a_result_for_each(self):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+
+        results = add_user_nominations(2027, 1, "soty", ["aespa - Supernova", "ive - heya", "IU - Shh.."], 1000)
+
+        assert results == [AddNominationResult.ADDED, AddNominationResult.ALREADY_NOMINATED, AddNominationResult.ADDED]
+        assert get_user_nominations(2027, 1) == {"soty": ["IVE - HEYA", "aespa - Supernova", "IU - Shh.."]}
+
+    def test_a_repeat_within_the_same_call_is_skipped(self):
+        results = add_user_nominations(2027, 1, "soty", ["IVE", "aespa", "IVE"], 1000)
+
+        assert results[2] is AddNominationResult.ALREADY_NOMINATED
+        assert get_user_nominations(2027, 1) == {"soty": ["IVE", "aespa"]}
+
+    def test_once_the_box_is_full_a_shorter_one_after_can_still_fit(self):
+        results = add_user_nominations(2027, 1, "soty", ["a" * 10, "b" * 11, "c" * 10], 21)
+
+        assert results == [AddNominationResult.ADDED, AddNominationResult.CATEGORY_FULL, AddNominationResult.ADDED]
+        assert get_user_nominations(2027, 1) == {"soty": ["a" * 10, "c" * 10]}
+
+    def test_every_one_is_refused_for_a_removed_category(self, query):
+        remove_category("best_band")
+
+        assert add_user_nominations(2027, 1, "best_band", ["A", "B"], 1000) == [
+            AddNominationResult.NO_SUCH_CATEGORY, AddNominationResult.NO_SUCH_CATEGORY]
+        assert query(Database.HMAS, "SELECT * FROM hma_nominations") == []
+
+    def test_nothing_to_add(self):
+        assert not add_user_nominations(2027, 1, "soty", [], 1000)
+
+    def test_the_entries_come_back_with_their_ids_in_order(self, query):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+        _add_one(2027, 1, "aoty", "IU - The Winning", 1000)
+        _add_one(2027, 2, "soty", "Someone else's", 1000)
+        _add_one(2028, 1, "soty", "Next year's", 1000)
+        ids = [row["id"] for row in query(Database.HMAS, "SELECT id FROM hma_nominations ORDER BY id")]
+
+        assert get_user_nomination_entries(2027, 1) == [
+            UserNomination(ids[0], "soty", "IVE - HEYA"), UserNomination(ids[1], "aoty", "IU - The Winning")]
+
+    def test_no_entries_yet(self):
+        assert get_user_nomination_entries(2027, 1) == []
+
+
+class TestRemoveOneNomination:
+    """remove_user_nomination deletes one of the member's own picks for the year."""
+
+    def test_removes_it_and_says_what_it_was(self):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+        _add_one(2027, 1, "soty", "aespa - Supernova", 1000)
+        [first, _] = get_user_nomination_entries(2027, 1)
+
+        assert remove_user_nomination(2027, 1, first.nomination_id) == first
+        assert get_user_nominations(2027, 1) == {"soty": ["aespa - Supernova"]}
+
+    @pytest.mark.parametrize("year, user_id", [(2027, 2), (2028, 1)])
+    def test_another_members_or_another_years_pick_is_left_alone(self, year, user_id):
+        _add_one(2027, 1, "soty", "IVE - HEYA", 1000)
+        [pick] = get_user_nomination_entries(2027, 1)
+
+        assert remove_user_nomination(year, user_id, pick.nomination_id) is None
+        assert get_user_nominations(2027, 1) == {"soty": ["IVE - HEYA"]}
+
+    def test_an_unknown_id(self):
+        assert remove_user_nomination(2027, 1, 12345) is None
 
 
 class TestYearlyExport:

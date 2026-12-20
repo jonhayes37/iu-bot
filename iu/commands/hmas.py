@@ -5,10 +5,11 @@ import discord
 from db.bot import EndOfYearPostKind
 from db.hmas import (
     AddCategoryResult, MAX_CATEGORIES_PER_FAMILY, RemoveCategoryResult,
-    add_category, get_active_hma_categories, get_yearly_export_data, remove_category,
+    add_category, get_yearly_export_data, remove_category,
     set_final_nominees, get_all_category_suggestions,
     get_current_categories_by_family
 )
+from services.hma_categories import forget_categories, matching_categories
 from ui.end_of_year import post_hub
 from ui.hma_nominations import MAX_BOX_TITLE_LENGTH
 from ui.hma_suggestions import HMASuggestionsHub
@@ -29,9 +30,7 @@ FAMILY_CHOICES = [
 
 async def active_category_autocomplete(_: discord.Interaction, current: str):
     """Suggests the active categories whose ID or name contains what the admin has typed."""
-    typed = current.casefold()
-    matches = [c for c in get_active_hma_categories()
-               if typed in c['category_id'].casefold() or typed in c['name'].casefold()]
+    matches = matching_categories(current)
     return [discord.app_commands.Choice(name=f"{c['name']} ({c['category_id']})"[:100], value=c['category_id'])
             for c in matches[:25]]
 
@@ -175,6 +174,7 @@ async def add_hma_category(interaction: discord.Interaction, category_id: str,
         return
 
     result = add_category(category_id, family.value, name)
+    forget_categories()
     messages = {
         AddCategoryResult.ADDED: f"✅ Added **{name}** (`{category_id}`) to the {family.name} awards.",
         AddCategoryResult.RESTORED: f"✅ Brought back `{category_id}` as **{name}** in the {family.name} awards. "
@@ -197,6 +197,7 @@ async def add_hma_category(interaction: discord.Interaction, category_id: str,
 @admin_only
 async def remove_hma_category(interaction: discord.Interaction, category_id: str):
     result = remove_category(category_id)
+    forget_categories()
     messages = {
         RemoveCategoryResult.REMOVED: (
             f"✅ Removed `{category_id}`. It no longer appears on the nomination forms, the voting ballot or the "

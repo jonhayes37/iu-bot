@@ -3,6 +3,7 @@
 Every function about one year's awards takes that awards year (the year of the hub or command that asked).
 """
 import enum
+from dataclasses import dataclass
 
 from config import Database
 from db.connection import db_connection
@@ -26,6 +27,21 @@ class RemoveCategoryResult(enum.Enum):
     ALREADY_REMOVED = "already_removed"
     NO_SUCH_CATEGORY = "no_such_category"
 
+
+class AddNominationResult(enum.Enum):
+    """What add_user_nomination did."""
+    ADDED = "added"
+    ALREADY_NOMINATED = "already_nominated"     # they already have it in that category (ignoring case)
+    CATEGORY_FULL = "category_full"             # it wouldn't fit in the category's box on the nomination form
+    NO_SUCH_CATEGORY = "no_such_category"       # not a category in this year's awards
+
+
+@dataclass(frozen=True)
+class UserNomination:
+    """One of a member's nominations, with its row ID so they can pick it to remove."""
+    nomination_id: int
+    category_id: str
+    text: str
 
 
 def get_user_nominations(award_year: int, user_id: int) -> dict[str, list[str]]:
@@ -55,6 +71,62 @@ def replace_user_nominations(award_year: int, user_id: int, nominations: dict[st
                 INSERT INTO hma_nominations (award_year, category_id, user_id, nomination_text)
                 VALUES (?, ?, ?, ?)
             """, [(award_year, category_id, user_id, text) for text in texts])
+
+def get_user_nomination_entries(award_year: int, user_id: int) -> list[UserNomination]:
+    """A member's nominations for the year, in the order they were entered."""
+    with db_connection(Database.HMAS) as conn:
+        rows = conn.execute("""
+            SELECT id, category_id, nomination_text FROM hma_nominations
+            WHERE award_year = ? AND user_id = ?
+            ORDER BY id
+        """, (award_year, user_id)).fetchall()
+    return [UserNomination(*row) for row in rows]
+
+def add_user_nominations(award_year: int, user_id: int, category_id: str, texts: list[str],
+                         max_category_length: int) -> list[AddNominationResult]:
+    """
+    Adds nominations, in order, after the member's others in an active category, all in one transaction,
+    and says what happened to each (the results line up with `texts`). One they already have (ignoring
+    case, counting those added just before it) is skipped, and so is one that would take their nominations
+    there, one per line, past `max_category_length` characters (what the category's box on the nomination
+    form holds, since the form is filled in with them). Nothing is added to a category that isn't active.
+    """
+    with db_connection(Database.HMAS) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        active = conn.execute(
+            "SELECT 1 FROM hma_categories WHERE category_id = ? AND is_active = 1", (category_id,)).fetchone()
+        if active is None:
+            return [AddNominationResult.NO_SUCH_CATEGORY] * len(texts)
+
+        existing = [row[0] for row in conn.execute("""
+            SELECT nomination_text FROM hma_nominations
+            WHERE award_year = ? AND user_id = ? AND category_id = ?
+            ORDER BY id
+        """, (award_year, user_id, category_id))]
+        results = []
+        for text in texts:
+            if text.casefold() in {nominee.casefold() for nominee in existing}:
+                results.append(AddNominationResult.ALREADY_NOMINATED)
+            elif len("\n".join([*existing, text])) > max_category_length:
+                results.append(AddNominationResult.CATEGORY_FULL)
+            else:
+                conn.execute("""
+                    INSERT INTO hma_nominations (award_year, category_id, user_id, nomination_text)
+                    VALUES (?, ?, ?, ?)
+                """, (award_year, category_id, user_id, text))
+                existing.append(text)
+                results.append(AddNominationResult.ADDED)
+        return results
+
+def remove_user_nomination(award_year: int, user_id: int, nomination_id: int) -> UserNomination | None:
+    """Deletes one of the member's nominations for the year. Returns it, or None if they have no such nomination."""
+    with db_connection(Database.HMAS) as conn:
+        row = conn.execute("""
+            DELETE FROM hma_nominations
+            WHERE id = ? AND award_year = ? AND user_id = ?
+            RETURNING id, category_id, nomination_text
+        """, (nomination_id, award_year, user_id)).fetchone()
+    return UserNomination(*row) if row else None
 
 def get_yearly_export_data(award_year: int) -> dict[str, dict[str, list[tuple[int, str]]]]:
     """Returns a nested dictionary grouping nominations by Family, then Category."""

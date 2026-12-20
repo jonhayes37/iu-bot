@@ -1,11 +1,13 @@
 """The IU Discord client: intents, command registration, startup and event routing."""
 
 import logging
+import sqlite3
 
 import discord
 
 from commands.registry import all_commands
 from config import Channel, guild_id
+from services.hma_categories import load_categories
 from tasks.heartbeat import write_heartbeat
 from tasks.listen_game import check_listen_game_reminders
 from tasks.scheduled_events import check_upcoming_events
@@ -73,6 +75,15 @@ async def on_app_command_error(interaction: discord.Interaction, error: discord.
         logger.warning("Could not tell the user why a command was refused: %s", ex)
 
 
+def _load_hma_categories():
+    """Reads the HMA categories into memory for the category suggestions, so typing never waits on the database."""
+    # A failure shouldn't stop the bot from starting; the categories are then read the first time they're needed
+    try:
+        load_categories()
+    except sqlite3.Error:
+        logger.exception("Couldn't load the HMA categories at startup; they'll be read when first needed.")
+
+
 class IUBot(discord.Client):
     """The bot. Creating one has no side effects; nothing connects until run() is called."""
 
@@ -92,6 +103,7 @@ class IUBot(discord.Client):
     async def setup_hook(self):
         """Runs once per process, after login and before connecting (unlike on_ready, which reruns on reconnects)."""
         self._register_persistent_views()
+        _load_hma_categories()
         await self._sync_commands()
 
     def _register_persistent_views(self):

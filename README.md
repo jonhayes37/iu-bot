@@ -218,6 +218,19 @@ December 1, voting, exports) still count for that year: everything posted or run
   in those categories and brings the menu back with filled pages ticked and the next empty page in
   green. Pressing a page again shows what they saved, to edit. Nominees in Best Dance Cover and Best
   Vocal Cover need a YouTube link; lines without one aren't saved and are listed so they can be fixed.
+- **Saving HMA nominations through the year.** Members don't have to wait for the hub:
+  `/add-hma-nomination category nomination` saves nominees in a category, from any channel, at any
+  time (the category is suggested as you type). Several can go in at once, separated by `|`
+  (`IVE | BABYMONSTER | KiiiKiii`); commas are left alone, since titles like "Love, Money, Fame" have them,
+  and a single nominee with commas in it is saved as typed with a tip about `|`. Each pick goes in that
+  member's HMA nominations for the awards year it's made in (a pick made in December counts for the next
+  year's awards), after any they already have in that category. So the HMA form opens with them filled
+  in, one per line, ready to edit, and they count as nominations even if the member never opens the form.
+  Each nominee is checked on its own, and the reply says which were saved and why any weren't: a repeat of
+  a pick already saved in that category is skipped, a nominee is at most 300 characters, Best Dance Cover
+  and Best Vocal Cover picks need a YouTube link, and a category takes picks until they fill its
+  1000-character box on the form. `/my-hma-nominations` lists the year's picks and
+  `/remove-hma-nomination` deletes one.
 - **Category suggestions.** Admins can open a button for members to suggest categories to add or drop.
   Admins then change the category list with `/add-hma-category` and `/remove-hma-category`. A removed
   category disappears from nominations, the ballot and the results, but its data is kept, and adding it
@@ -244,6 +257,9 @@ top of the file for a tiebreaker.
 
 | Command | Who | Description |
 | --- | --- | --- |
+| `/add-hma-nomination category nomination` | Everyone | Saves HMA nominations for this awards year, any time, from any channel; separate several with `\|`. They fill in that category on your HMA nomination form. Each nominee is up to 300 characters; Best Dance Cover and Best Vocal Cover picks need a YouTube link |
+| `/my-hma-nominations` | Everyone | Lists the HMA nominations you've saved for this awards year, by category |
+| `/remove-hma-nomination nomination` | Everyone | Removes one of your saved HMA nominations for this awards year (picked from a list of them as you type) |
 | `/end-of-year-nominations` | Admin | Posts the Top 25, HMA and Hall of Fame nomination buttons |
 | `/end-of-year-hma-suggestions` | Admin | Posts the category suggestions button |
 | `/export-end-of-year-nominations` | Admin | Exports the Top 25 lists, honourable mentions and Hall of Fame nominations |

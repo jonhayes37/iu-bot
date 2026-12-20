@@ -138,6 +138,15 @@ class TestCategoryAutocomplete:
         assert len(choices) == 25 < len(_active_ids())
         assert choices[0].value in {"aoty", "aroty", "mvoty", "soty"}           # Daesangs first
 
+    async def test_adding_or_removing_a_category_changes_the_suggestions_straight_away(self, admin_interaction):
+        assert await active_category_autocomplete(admin_interaction, "fancam") == []     # the list is now held
+
+        await add_hma_category.callback(admin_interaction, "best_fancam", FUN, "Best Fancam")
+        await remove_hma_category.callback(admin_interaction, "soty")
+
+        assert [c.value for c in await active_category_autocomplete(admin_interaction, "fancam")] == ["best_fancam"]
+        assert await active_category_autocomplete(admin_interaction, "soty") == []
+
     async def test_a_long_name_is_cut_to_what_discord_shows(self, admin_interaction, execute):
         execute(Database.HMAS, "INSERT INTO hma_categories (category_id, family_id, name) VALUES ('long', 'fun', ?)",
                 "x" * 100)
