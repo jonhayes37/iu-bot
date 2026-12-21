@@ -249,7 +249,10 @@ ranked: 1st choice is worth 3 points, 2nd choice 2, and 3rd choice 1.
 ### Phase 3: Closing and results
 
 Once final voting is over, `/end-of-year-close` closes the year: every end of year post's buttons are
-greyed out, and any button, form or ballot still open for that year refuses. It
+greyed out, and any button, form or ballot still open for that year refuses. It also saves the results
+for good: the winner of each HMA, and the top 3 of the Hall of Fame ballot as that year's Hall of Famers.
+If nominees are level on every count, it asks you to pick who won (an HMA can be shared); you can leave
+that for later and run the command again. Results already saved are never changed. Closing
 can't be undone from Discord. `/end-of-year-results` then exports the top 5 of the Hall of Fame and
 every HMA category, with how many people cast at least one HMA ballot. Ties on points go to the nominee with the most 1st choices, then 2nd, then 3rd;
 nominees level on every count share a place (marked `T`), and a full tie for 1st is flagged at the
@@ -272,7 +275,7 @@ top of the file for a tiebreaker.
 | `/add-hma-category category_id family name` | Admin | Adds an HMA category (or restores a removed one with that ID). The ID is lowercase letters, numbers and `_`; the name is up to 45 characters (the most a form box's title shows) |
 | `/remove-hma-category category_id` | Admin | Removes an HMA category from nominations, the ballot and the results, keeping its data |
 | `/end-of-year-voting` | Admin | Posts the voting buttons |
-| `/end-of-year-close` | Admin | Closes the year's festivities and greys out the buttons on its suggestions, nominations and voting posts |
+| `/end-of-year-close` | Admin | Closes the year's festivities (run it before January 1), greys out the buttons on its suggestions, nominations and voting posts, and saves the HMA winners and new Hall of Famers, asking you about full ties |
 | `/end-of-year-results [year]` | Admin | Exports the top 5 in the Hall of Fame and every HMA category and the number of HMA voters, with tiebreaks applied and full ties for 1st flagged |
 
 ## Secret polls

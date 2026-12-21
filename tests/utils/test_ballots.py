@@ -2,7 +2,7 @@
 
 import pytest
 
-from utils.ballots import Placing, Tally, count_ballots, rank_tallies, tied_for_first
+from utils.ballots import Placing, Tally, count_ballots, how_decided, rank_tallies, tied_for_first
 
 
 class TestTally:
@@ -25,6 +25,11 @@ class TestCountBallots:
 
         assert sorted(tallies, key=lambda t: t.nominee) == [
             Tally("A", 2, 1, 0), Tally("B", 1, 1, 0), Tally("C", 0, 1, 2), Tally("D", 0, 0, 1)]
+
+    def test_a_choice_left_out_counts_for_nobody(self):
+        tallies = count_ballots([("A", None, None), ("B", "A", None)])
+
+        assert sorted(tallies, key=lambda t: t.nominee) == [Tally("A", 1, 1, 0), Tally("B", 1, 0, 0)]
 
 
 class TestRankTallies:
@@ -72,3 +77,20 @@ class TestTiedForFirst:
 
     def test_nothing_to_rank(self):
         assert tied_for_first([]) == []
+
+
+class TestHowDecided:
+    """What separated the winner from a nominee with as many points."""
+
+    @pytest.mark.parametrize("winner, runner_up, how", [
+        ((2, 0, 0), (1, 0, 0), None),                       # ahead on points
+        ((2, 0, 1), (1, 2, 0), "Most 1st choices"),
+        ((1, 2, 0), (1, 1, 2), "Most 2nd choices"),
+        ((1, 1, 1), (1, 1, 1), None),                       # still tied
+    ])
+    def test_the_first_difference_counts(self, winner, runner_up, how):
+        assert how_decided(rank_tallies([Tally("A", *winner), Tally("B", *runner_up)])) == how
+
+    def test_nobody_to_beat(self):
+        assert how_decided(rank_tallies([Tally("A", 1)])) is None
+        assert how_decided([]) is None

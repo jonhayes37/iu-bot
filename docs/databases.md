@@ -18,9 +18,9 @@ example `/mnt/user/appdata/iu-bot`).
 | `lists.db` | List events and members' submissions | `list_events`, `list_submissions` |
 | `releases.db` | Links posted in `#new-releases` and the yearly playlists | `new_releases`, `youtube_playlists` |
 | `roles.db` | The self-assign roles, their aliases and the `#roles` messages | `role_categories`, `assignable_roles`, `role_aliases`, `display_messages` |
-| `top_songs.db` | End of year Top 25 lists and honourable mentions | `eoy_top_songs` |
+| `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics) | `eoy_top_songs`, `eoy_list_songs` |
 | `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards, seeded from the schema) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
-| `hmas.db` | HallyU Music Awards categories, nominations, finalists, votes and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_category_suggestions` |
+| `hmas.db` | HallyU Music Awards categories (retired ones too, inactive), nominations, finalists, votes, winners and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_winners`, `hma_winner_artists`, `hma_category_suggestions` |
 | `biases.db` | Members' bias cards | `ultimate_biases`, `artist_biases` |
 | `bot.db` | The saved status message, which dates of scheduled events have had their reminder thread, the end of year posts with buttons and which years are closed, and secret polls with their options and votes | `statuses`, `notified_events`, `end_of_year_posts`, `end_of_year_closed`, `secret_polls`, `secret_poll_options`, `secret_poll_votes` |
 
@@ -72,7 +72,25 @@ Only read (`SELECT`) while the bot is running.
 | Release links not yet on the playlist | `releases.db` | `SELECT video_id, original_url FROM new_releases WHERE processed = 0;` |
 | The saved status | `bot.db` | `SELECT * FROM statuses ORDER BY id DESC LIMIT 3;` |
 | Event dates whose reminder thread was posted, one row per event ID and start time (delete a row to have it posted again) | `bot.db` | `SELECT * FROM notified_events ORDER BY notified_at DESC LIMIT 5;` |
+| All-time points per song (25 for a 1st place, 1 for a 25th) | `top_songs.db` | `SELECT artist, title, SUM(26 - position) AS points FROM eoy_list_songs WHERE section = 'top_25' GROUP BY artist, title ORDER BY points DESC LIMIT 25;` |
+| HMA wins per artist, under their own name | `hmas.db` | `SELECT artist, COUNT(*) AS wins FROM hma_winner_artists WHERE relation = 'credited' GROUP BY artist ORDER BY wins DESC;` |
+| HMA wins per group, counting its members and sub-units | `hmas.db` | the same query without the `WHERE` |
 | Closed end of year festivities (delete a year's row to reopen it; its posts stay greyed out) | `bot.db` | `SELECT * FROM end_of_year_closed;` |
+
+### The end of year history
+
+The lists, nominations, ballots and winners of 2020-2025 were collected with Google Forms and imported in
+one go, so they have a few differences from later years:
+
+- 2020 has lists, finalists and winners only: its ballots were anonymous and there were no nominations or
+  honourable mentions.
+- Some ballots up to 2023 have no 2nd or 3rd choice (`NULL`).
+- Members who left and whose ID isn't known have a negative `user_id`.
+- `hma_winners` is the official result. It can differ from the ballots, because ties were sometimes
+  settled by another vote; `tiebreak` says how. `/end-of-year-close` adds each year's winners.
+- In `hma_winner_artists`, `credited` is whoever the win names, and `related` is the group a credited
+  member or sub-unit belongs to (only if the group hadn't disbanded by then). The bot only adds the
+  `credited` rows; the `related` ones are added by hand.
 
 Discord user IDs are stored as numbers. In Discord, right-click a member with Developer Mode on and
 choose Copy User ID to look one up.
@@ -228,8 +246,8 @@ exists, so a change to a live database needs a migration that runs at startup:
   `_allow_several_releases_per_message` in `iu/db/initialize.py` for the pattern: it detects the
   old shape, saves a copy of the database first, rebuilds, and does nothing afterwards.
 
-That migration leaves a safety copy named `releases.db.before-release-migration` in the data
-folder. Once the bot has run fine for a while, you can delete it.
+These migrations leave safety copies in the data folder: `releases.db.before-release-migration`, and
+`hmas.db.before-partial-ballots` and `hall_of_fame.db.before-partial-ballots`. Once the bot has run fine for a while, you can delete them.
 
 Some rules for anyone writing queries:
 

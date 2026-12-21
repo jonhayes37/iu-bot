@@ -44,6 +44,15 @@ class UserNomination:
     text: str
 
 
+@dataclass(frozen=True)
+class Win:
+    """An award's winner. `artists` are those the win names; `tiebreak` is how a tie was settled, if there was one."""
+    category_id: str
+    winner: str
+    artists: tuple[str, ...]
+    tiebreak: str | None = None
+
+
 def get_user_nominations(award_year: int, user_id: int) -> dict[str, list[str]]:
     """A member's nominations for the year, by category ID, in the order they were entered."""
     with db_connection(Database.HMAS) as conn:
@@ -245,8 +254,8 @@ def remove_category(category_id: str) -> RemoveCategoryResult:
         conn.execute("UPDATE hma_categories SET is_active = 0 WHERE category_id = ?", (category_id,))
         return RemoveCategoryResult.REMOVED
 
-def get_hma_ballots(award_year: int) -> dict[str, list[tuple[str, str, str]]]:
-    """Every (1st, 2nd, 3rd choice) ballot cast for the year, by category ID."""
+def get_hma_ballots(award_year: int) -> dict[str, list[tuple[str, str | None, str | None]]]:
+    """Every (1st, 2nd, 3rd choice) ballot cast for the year, by category ID. Up to 2023 some choices are None."""
     with db_connection(Database.HMAS) as conn:
         rows = conn.execute("""
             SELECT category_id, first_choice, second_choice, third_choice
@@ -254,10 +263,45 @@ def get_hma_ballots(award_year: int) -> dict[str, list[tuple[str, str, str]]]:
             WHERE award_year = ?
         """, (award_year,)).fetchall()
 
-    ballots: dict[str, list[tuple[str, str, str]]] = {}
+    ballots: dict[str, list[tuple[str, str | None, str | None]]] = {}
     for category_id, first, second, third in rows:
         ballots.setdefault(category_id, []).append((first, second, third))
     return ballots
+
+def save_hma_winners(award_year: int, wins: list[Win]) -> list[Win]:
+    """
+    Records the year's winners, all in one transaction (two for the same award share it). An award that
+    already has a winner is left alone. Returns the wins that were saved.
+    """
+    with db_connection(Database.HMAS) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        decided = {row[0] for row in conn.execute(
+            "SELECT category_id FROM hma_winners WHERE award_year = ?", (award_year,))}
+        saved = [win for win in wins if win.category_id not in decided]
+        for win in saved:
+            conn.execute("""
+                INSERT INTO hma_winners (award_year, category_id, winner_name, tiebreak) VALUES (?, ?, ?, ?)
+            """, (award_year, win.category_id, win.winner, win.tiebreak))
+            conn.executemany("""
+                INSERT INTO hma_winner_artists (award_year, category_id, winner_name, artist, relation)
+                VALUES (?, ?, ?, ?, 'credited')
+            """, [(award_year, win.category_id, win.winner, artist) for artist in dict.fromkeys(win.artists)])
+        return saved
+
+def get_hma_winners(award_year: int) -> list[Win]:
+    """The year's winners, by category ID. Artists are the credited ones, not related groups."""
+    with db_connection(Database.HMAS) as conn:
+        artists: dict[tuple[str, str], list[str]] = {}
+        for category_id, winner, artist in conn.execute("""
+            SELECT category_id, winner_name, artist FROM hma_winner_artists
+            WHERE award_year = ? AND relation = 'credited' ORDER BY rowid
+        """, (award_year,)):
+            artists.setdefault((category_id, winner), []).append(artist)
+        return [Win(category_id, winner, tuple(artists.get((category_id, winner), ())), tiebreak)
+                for category_id, winner, tiebreak in conn.execute("""
+                    SELECT category_id, winner_name, tiebreak FROM hma_winners
+                    WHERE award_year = ? ORDER BY category_id, winner_name
+                """, (award_year,))]
 
 def count_hma_voters(award_year: int) -> int:
     """How many people cast at least one ballot for the year, in a category still in the awards."""

@@ -3,22 +3,68 @@
 Every function takes the awards year it works on (the year of the hub or command that asked).
 """
 
+import sqlite3
+
 from config import Database
 from db.connection import db_connection
+from utils.songs import artist_key, split_song, title_key
 
 def save_top_songs(
     award_year: int, user_id: int, username: str,
     t25_raw: str, t25_clean: str, t25_urls: str,
     hms_raw: str, hms_clean: str, hms_urls: str
 ):
-    """Saves or updates a user's Top 25 and Honorable Mentions."""
+    """Saves or updates a user's Top 25 and Honorable Mentions, and the same songs as one row each."""
     with db_connection(Database.TOP_SONGS) as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT OR REPLACE INTO eoy_top_songs
+        conn.execute("BEGIN IMMEDIATE")
+        # An upsert, not INSERT OR REPLACE: that would delete the row first, and its songs with it
+        conn.execute("""
+            INSERT INTO eoy_top_songs
             (user_id, award_year, username, top_25_raw, top_25_clean, top_25_urls, hms_raw, hms_clean, hms_urls)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (user_id, award_year) DO UPDATE SET
+                username = excluded.username, top_25_raw = excluded.top_25_raw,
+                top_25_clean = excluded.top_25_clean, top_25_urls = excluded.top_25_urls,
+                hms_raw = excluded.hms_raw, hms_clean = excluded.hms_clean, hms_urls = excluded.hms_urls,
+                submitted_at = CURRENT_TIMESTAMP
         """, (user_id, award_year, username, t25_raw, t25_clean, t25_urls, hms_raw, hms_clean, hms_urls))
+        _save_songs(conn, award_year, user_id, {"top_25": t25_clean, "honourable_mention": hms_clean})
+
+def _save_songs(conn: sqlite3.Connection, award_year: int, user_id: int, sections: dict[str, str]):
+    """Replaces a member's songs for the year with those in the cleaned lists, spelled as in earlier lists."""
+    conn.execute("DELETE FROM eoy_list_songs WHERE award_year = ? AND user_id = ?", (award_year, user_id))
+    artists, titles = _known_spellings(conn)
+    for section, text in sections.items():
+        for position, line in enumerate(text.splitlines(), start=1):
+            artist, title = split_song(line)
+            if artist is not None:
+                song = (artist_key(artist), title_key(title))
+                artist, title = artists.get(song[0], artist), titles.get(song, title)
+            conn.execute("""
+                INSERT INTO eoy_list_songs (award_year, user_id, section, position, artist, title)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (award_year, user_id, section, position, artist, title))
+
+def get_artist_spellings() -> dict[str, str]:
+    """The most used spelling of every artist in the lists so far, by artist key (utils/songs.py)."""
+    with db_connection(Database.TOP_SONGS) as conn:
+        return _known_spellings(conn)[0]
+
+def _known_spellings(conn: sqlite3.Connection) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
+    """The most used spelling of each artist, and of each song, in every list so far."""
+    artists, titles = {}, {}
+    # Least used first, so the most used spelling is the one left in each dictionary
+    for (artist,) in conn.execute("""
+        SELECT artist FROM eoy_list_songs WHERE artist IS NOT NULL
+        GROUP BY artist ORDER BY COUNT(*), artist
+    """):
+        artists[artist_key(artist)] = artist
+    for artist, title in conn.execute("""
+        SELECT artist, title FROM eoy_list_songs WHERE artist IS NOT NULL
+        GROUP BY artist, title ORDER BY COUNT(*), artist, title
+    """):
+        titles[(artist_key(artist), title_key(title))] = title
+    return artists, titles
 
 def get_user_top_songs(award_year: int, user_id: int) -> dict | None:
     """Fetches a user's existing Top 25 raw submission for the year to pre-populate the modal."""

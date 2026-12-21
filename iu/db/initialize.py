@@ -35,6 +35,34 @@ _NOTIFIED_EVENTS_TABLE_SQL = """
     )
 """
 
+# The current definitions of the ballot tables (keep in step with db/schema/hmas.sql and hall_of_fame.sql):
+# (database, table, definition). Used to rebuild databases created when every ballot needed all three choices.
+BALLOT_TABLES = [
+    (Database.HMAS, "hma_votes", """
+        CREATE TABLE hma_votes (
+            user_id INTEGER NOT NULL,
+            award_year INTEGER NOT NULL,
+            category_id TEXT NOT NULL,
+            first_choice TEXT NOT NULL,
+            second_choice TEXT,
+            third_choice TEXT,
+            submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, award_year, category_id)
+        )
+    """),
+    (Database.HALL_OF_FAME, "hall_of_fame_votes", """
+        CREATE TABLE hall_of_fame_votes (
+            user_id INTEGER NOT NULL,
+            award_year INTEGER NOT NULL,
+            first_choice TEXT NOT NULL,
+            second_choice TEXT,
+            third_choice TEXT,
+            submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, award_year)
+        )
+    """),
+]
+
 # CREATE TABLE IF NOT EXISTS won't add a column to a table that already exists, so columns added
 # after a database was first created are patched in here: (database, table, column, column type).
 COLUMN_MIGRATIONS = [
@@ -87,6 +115,14 @@ def initialize_databases():
             _remind_each_date_of_repeating_events(Database.BOT.path)
         except Exception as e:
             logger.error("Failed to update the notified_events table: %s", e)
+
+    for db, table, table_sql in BALLOT_TABLES:
+        if not db.path:
+            continue
+        try:
+            _allow_partial_ballots(db.path, table, table_sql)
+        except Exception as e:
+            logger.error("Failed to update the %s table: %s", table, e)
 
     logger.info("All databases initialized successfully.")
 
@@ -169,3 +205,37 @@ def _remind_each_date_of_repeating_events(db_path: str):
             conn.rollback()
             raise
         logger.info("Rebuilt notified_events so each date of a repeating event gets its reminder.")
+
+
+def _allow_partial_ballots(db_path: str, table: str, table_sql: str):
+    """
+    Rebuilds a ballot table so the 2nd and 3rd choices may be NULL, as on some ballots from before the bot.
+    Every ballot is copied into the new table inside one transaction, which is undone if any would be
+    missing. A no-op once the table has been rebuilt.
+    """
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        required = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall() if row[3]}
+        if "second_choice" not in required:
+            return          # no table to update (the schema wasn't applied), or already rebuilt
+
+        backup_path = f"{db_path}.before-partial-ballots"
+        if not os.path.exists(backup_path):
+            with contextlib.closing(sqlite3.connect(backup_path)) as backup:
+                conn.backup(backup)
+            logger.info("Saved a copy of the database to %s", backup_path)
+
+        columns = ", ".join(row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall())
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
+            conn.execute(table_sql)
+            copied = conn.execute(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM {table}_old").rowcount
+            ballots = conn.execute(f"SELECT COUNT(*) FROM {table}_old").fetchone()[0]
+            if copied != ballots:
+                raise sqlite3.IntegrityError(f"copied {copied} of {ballots} ballots")
+            conn.execute(f"DROP TABLE {table}_old")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        logger.info("Rebuilt %s so a ballot can leave out its 2nd or 3rd choice (%d ballots kept).", table, copied)

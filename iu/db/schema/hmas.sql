@@ -66,6 +66,15 @@ INSERT OR IGNORE INTO hma_categories (category_id, family_id, name, is_active) V
 ('crazy_lyric', 'fun', 'Craziest English Lyric', 1),
 ('unique_mv', 'fun', 'Most Unique Music Video Concept', 1);
 
+-- Awards that have been retired, kept for the years they were given out
+INSERT OR IGNORE INTO hma_categories (category_id, family_id, name, is_active) VALUES
+('best_soloist', 'bonsang', 'Best Soloist', 0),
+('rookie', 'bonsang', 'Rookie of the Year', 0),
+('least_bad_label', 'fun', 'Least Bad Label', 0),
+('music_show_win', 'fun', 'Best Music Show Win Reaction', 0),
+('golden_cover', 'fun', 'Best "Golden" Cover', 0),
+('your_idol_cover', 'fun', 'Best "Your Idol" Cover', 0);
+
 CREATE TABLE IF NOT EXISTS hma_final_nominees (
     category_id TEXT NOT NULL,
     award_year INTEGER NOT NULL,
@@ -74,13 +83,15 @@ CREATE TABLE IF NOT EXISTS hma_final_nominees (
     FOREIGN KEY (category_id) REFERENCES hma_categories(category_id) ON DELETE CASCADE
 );
 
+-- The ballot form asks for all three choices, but the Google Forms used up to 2023 allowed fewer (NULL).
+-- Keep in step with BALLOT_TABLES in db/initialize.py.
 CREATE TABLE IF NOT EXISTS hma_votes (
     user_id INTEGER NOT NULL,
     award_year INTEGER NOT NULL,
     category_id TEXT NOT NULL,
     first_choice TEXT NOT NULL,
-    second_choice TEXT NOT NULL,
-    third_choice TEXT NOT NULL,
+    second_choice TEXT,
+    third_choice TEXT,
     submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, award_year, category_id)
 );
@@ -94,3 +105,30 @@ CREATE TABLE IF NOT EXISTS hma_category_suggestions (
     submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, award_year)
 );
+
+-- Who won each award. Usually one row per award; a shared win has several. Stored rather than counted
+-- from hma_votes because a tie can be settled outside the ballots (tiebreak says how, NULL for no tie).
+CREATE TABLE IF NOT EXISTS hma_winners (
+    award_year INTEGER NOT NULL,
+    category_id TEXT NOT NULL,
+    winner_name TEXT NOT NULL,
+    tiebreak TEXT,
+    PRIMARY KEY (award_year, category_id, winner_name),
+    FOREIGN KEY (category_id) REFERENCES hma_categories(category_id) ON DELETE CASCADE
+);
+
+-- The artists a win counts for. 'credited': named in the win (Yeji, or each side of a collaboration).
+-- 'related': the group a credited member or sub-unit belongs to (Itzy, for Yeji), only if the group
+-- had not disbanded by then. An award to something other than an artist (a label) has no rows.
+CREATE TABLE IF NOT EXISTS hma_winner_artists (
+    award_year INTEGER NOT NULL,
+    category_id TEXT NOT NULL,
+    winner_name TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    relation TEXT NOT NULL CHECK (relation IN ('credited', 'related')),
+    PRIMARY KEY (award_year, category_id, winner_name, artist),
+    FOREIGN KEY (award_year, category_id, winner_name)
+        REFERENCES hma_winners(award_year, category_id, winner_name) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_hma_winner_artists_artist ON hma_winner_artists(artist);

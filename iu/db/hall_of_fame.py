@@ -97,8 +97,8 @@ def get_user_hof_vote(award_year: int, user_id: int) -> dict | None:
         row = cursor.fetchone()
         return dict(row) if row else None
 
-def get_hof_ballots(award_year: int) -> list[tuple[str, str, str]]:
-    """Every (1st, 2nd, 3rd choice) Hall of Fame ballot cast for the year."""
+def get_hof_ballots(award_year: int) -> list[tuple[str, str | None, str | None]]:
+    """Every (1st, 2nd, 3rd choice) Hall of Fame ballot cast for the year. Up to 2023 some choices are None."""
     with db_connection(Database.HALL_OF_FAME) as conn:
         rows = conn.execute("""
             SELECT first_choice, second_choice, third_choice

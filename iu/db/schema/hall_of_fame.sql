@@ -15,12 +15,14 @@ CREATE TABLE IF NOT EXISTS hof_official_nominees (
     PRIMARY KEY (award_year, nominee_name)
 );
 
+-- The ballot form asks for all three choices, but the Google Forms used up to 2023 allowed fewer (NULL).
+-- Keep in step with BALLOT_TABLES in db/initialize.py.
 CREATE TABLE IF NOT EXISTS hall_of_fame_votes (
     user_id INTEGER NOT NULL,
     award_year INTEGER NOT NULL,
     first_choice TEXT NOT NULL,
-    second_choice TEXT NOT NULL,
-    third_choice TEXT NOT NULL,
+    second_choice TEXT,
+    third_choice TEXT,
     submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, award_year)
 );

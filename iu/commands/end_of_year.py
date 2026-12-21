@@ -1,4 +1,5 @@
 """Commands for the End of Year festivities."""
+import asyncio
 import io
 import logging
 import discord
@@ -6,8 +7,10 @@ from db.bot import EndOfYearPost, EndOfYearPostKind, close_end_of_year, get_end_
 from db.hall_of_fame import get_all_hof_nominations, get_hof_ballots
 from db.hmas import count_hma_voters, get_active_hma_categories, get_hma_ballots
 from db.top_songs import get_all_top_songs
+from services.end_of_year_winners import Outcome, record_winners, winners_text
 from ui.end_of_year import post_hub
 from ui.eoy_nominations import EOYNominationsHub
+from ui.eoy_ties import TiebreakView
 from ui.eoy_voting import EOYVotingHub
 from ui.hma_suggestions import HMASuggestionsHub
 from utils.ballots import count_ballots, rank_tallies, tied_for_first
@@ -145,7 +148,7 @@ async def end_of_year_voting(interaction: discord.Interaction):
         await interaction.followup.send("End of Year Voting posted successfully!")
 
 
-def _results_section(title: str, ballots: list[tuple[str, str, str]]) -> tuple[list[str], list[str]]:
+def _results_section(title: str, ballots: list[tuple[str, str | None, str | None]]) -> tuple[list[str], list[str]]:
     """One category's lines for the results file, and the nominees tied for 1st on every count (if any)."""
     lines = [f"### {title} ({len(ballots)} {'ballot' if len(ballots) == 1 else 'ballots'}) ###"]
     if not ballots:
@@ -241,8 +244,24 @@ async def _close_post(interaction: discord.Interaction, year: int, post: EndOfYe
     return "closed"
 
 
+def _winners_lines(outcome: Outcome) -> list[str]:
+    """What /end-of-year-close says about the winners it saved and the ties it couldn't settle."""
+    lines = []
+    if outcome.wins:
+        lines.append(f"🏆 Saved the winners of **{len({win.category_id for win in outcome.wins})}** HMAs.")
+    if outcome.inductees:
+        lines.append(f"🏛️ Inducted into the Hall of Fame: **{', '.join(outcome.inductees)}**.")
+    if outcome.ties:
+        lines.append("⚠️ Tied on every count, so not saved yet: "
+                     + "; ".join(f"**{tie.title}** ({', '.join(tie.names)})" for tie in outcome.ties)
+                     + ". Pick the winners below, or run this command again once you know.")
+    if not lines:
+        lines.append("No new winners to save.")
+    return lines
+
+
 @discord.app_commands.command(name='end-of-year-close',
-                              description="[Admin] Close this year's end of year posts once final voting has ended.")
+                              description="[Admin] Close this year's end of year posts and save the winners.")
 @admin_only
 async def end_of_year_close(interaction: discord.Interaction):
     # Editing each post is a Discord API call or two
@@ -264,5 +283,15 @@ async def end_of_year_close(interaction: discord.Interaction):
     if outcomes.count("failed"):
         lines.append(f"⚠️ {outcomes.count('failed')} couldn't be edited (check IU can still see that channel). "
                      "Their buttons refuse anyway.")
-    lines.append("Run `/end-of-year-results` for the winners.")
-    await interaction.followup.send("\n".join(lines))
+
+    outcome = await asyncio.to_thread(record_winners, year)
+    lines += _winners_lines(outcome)
+    lines.append("Run `/end-of-year-results` for the top 5 of every award.")
+
+    extras = {}
+    winners = await asyncio.to_thread(winners_text, year)
+    if winners:
+        extras["file"] = text_file(winners, f"{year}_winners.txt")
+    if outcome.ties:
+        extras["view"] = TiebreakView(year, outcome.ties)
+    await interaction.followup.send("\n".join(lines), **extras)

@@ -12,9 +12,11 @@ from config import Database
 from db.bot import (
     EndOfYearPostKind, close_end_of_year, get_end_of_year_posts, is_end_of_year_closed, record_end_of_year_post
 )
-from db.hall_of_fame import save_hof_nomination
+from db.hall_of_fame import save_hof_nomination, save_hof_vote
+from db.hmas import get_hma_winners, save_hma_vote
 from db.top_songs import save_top_songs
 from ui.eoy_nominations import EOYNominationsHub
+from ui.eoy_ties import TiebreakView
 from ui.eoy_voting import EOYVotingHub
 from ui.hma_suggestions import HMASuggestionsHub
 from testsupport.fakes import make_guild, make_interaction
@@ -208,7 +210,8 @@ class TestClose:
             "🔒 The **2026** end of year festivities are closed.\n"
             "Anyone who presses an old button or sends a form is told they're closed.\n"
             "Buttons greyed out on **3** posts.\n"
-            "Run `/end-of-year-results` for the winners.")
+            "No new winners to save.\n"
+            "Run `/end-of-year-results` for the top 5 of every award.")
 
     async def test_only_this_years_posts_are_touched(self, server):
         guild, interaction = server
@@ -273,3 +276,45 @@ class TestClose:
 
         assert is_end_of_year_closed(2026)
         assert "1 had already been deleted." in admin_interaction.sent[0].content
+
+
+class TestCloseSavesTheWinners:
+    """/end-of-year-close also records the HMA winners and the new Hall of Famers."""
+
+    @pytest.fixture(autouse=True)
+    def _december(self, frozen_time):
+        frozen_time("2026-12-12 12:00:00")
+
+    async def test_decided_awards_are_saved_and_listed(self, admin_interaction):
+        save_hma_vote(2026, 1, "soty", "IVE - BANG BANG", "B", "C")
+        save_hof_vote(2026, 1, "TVXQ!", "GOT7", "EXO")
+
+        await end_of_year_close.callback(admin_interaction)
+
+        [reply] = admin_interaction.sent
+        assert "🏆 Saved the winners of **1** HMAs." in reply.content
+        assert "🏛️ Inducted into the Hall of Fame: **TVXQ!, GOT7, EXO**." in reply.content
+        assert reply.kwargs["file"].filename == "2026_winners.txt"
+        assert "view" not in reply.kwargs
+        assert [win.winner for win in get_hma_winners(2026)] == ["IVE - BANG BANG"]
+
+    async def test_ties_are_named_with_menus_to_settle_them(self, admin_interaction):
+        save_hma_vote(2026, 1, "soty", "A", "B", "C")
+        save_hma_vote(2026, 2, "soty", "B", "A", "C")
+
+        await end_of_year_close.callback(admin_interaction)
+
+        [reply] = admin_interaction.sent
+        assert "⚠️ Tied on every count, so not saved yet: **Song of the Year** (A, B)." in reply.content
+        assert isinstance(reply.kwargs["view"], TiebreakView)
+        assert "file" not in reply.kwargs
+        assert not get_hma_winners(2026)
+
+    async def test_running_it_again_changes_nothing(self, admin_interaction):
+        save_hma_vote(2026, 1, "soty", "A", "B", "C")
+        await end_of_year_close.callback(admin_interaction)
+
+        await end_of_year_close.callback(admin_interaction)
+
+        assert "No new winners to save." in admin_interaction.sent[1].content
+        assert len(get_hma_winners(2026)) == 1

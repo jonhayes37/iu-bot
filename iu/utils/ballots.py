@@ -37,11 +37,16 @@ class Placing:
     tied: bool
 
 
-def count_ballots(ballots: Iterable[tuple[str, str, str]]) -> list[Tally]:
-    """Tallies (1st, 2nd, 3rd choice) ballots, one Tally per nominee that appears on any of them."""
+def count_ballots(ballots: Iterable[tuple[str | None, ...]]) -> list[Tally]:
+    """
+    Tallies (1st, 2nd, 3rd choice) ballots, one Tally per nominee that appears on any of them. A choice
+    left out (None, on some ballots from before the bot) counts for nobody.
+    """
     counts: dict[str, list[int]] = {}
     for ballot in ballots:
         for place, nominee in enumerate(ballot):
+            if nominee is None:
+                continue
             counts.setdefault(nominee, [0, 0, 0])[place] += 1
     return [Tally(nominee, *places) for nominee, places in counts.items()]
 
@@ -66,3 +71,14 @@ def tied_for_first(placings: list[Placing]) -> list[str]:
     """The nominees level for 1st place on every count (empty when 1st place is decided)."""
     leaders = [placing.tally.nominee for placing in placings if placing.rank == 1]
     return leaders if len(leaders) > 1 else []
+
+
+def how_decided(placings: list[Placing]) -> str | None:
+    """What settled 1st place between nominees level on points, or None if nobody was level (or it's still tied)."""
+    if len(placings) < 2 or placings[0].tied:
+        return None
+    winner, runner_up = placings[0].tally, placings[1].tally
+    if winner.points != runner_up.points:
+        return None
+    place = next(place for place, (one, other) in enumerate(zip(winner.counts, runner_up.counts)) if one != other)
+    return f"Most {('1st', '2nd', '3rd')[place]} choices"
