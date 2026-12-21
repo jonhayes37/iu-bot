@@ -45,13 +45,13 @@ def find_artist(songs: list[ChartSong], value: str) -> str | None:
 
 def year_chart(songs: list[ChartSong], year: int, first: int, last: int) -> list[str]:
     """One year's songs from place `first` to place `last`, with their points."""
-    return [f"`{song.place}.` {_name(song)}{_points(song)}" for song in songs
+    return [f"**{song.place}.** {_points(song)}{_name(song)}" for song in songs
             if song.year == year and first <= song.place <= last]
 
 
 def number_ones(songs: list[ChartSong]) -> list[str]:
     """Each year's #1, newest first."""
-    return [f"**{song.year}**: {_name(song)}{_points(song)}" for song in songs if song.place == 1]
+    return [f"**{song.year}**: {_points(song)}{_name(song)}" for song in songs if song.place == 1]
 
 
 def artist_history(songs: list[ChartSong], artist: str) -> list[str]:
@@ -64,7 +64,8 @@ def artist_history(songs: list[ChartSong], artist: str) -> list[str]:
     lines += [best] if best else []
     for year in years_of(charted):
         lines += ["", f"__**{year}**__"]
-        lines += [f"`#{song.place}` {_name_for(song, artist)}{_points(song)}" for song in charted if song.year == year]
+        lines += [f"**{song.place}.** {_points(song)}{_name_for(song, artist)}" for song in charted
+                  if song.year == year]
     return lines
 
 
@@ -73,7 +74,7 @@ def leaderboard(songs: list[ChartSong]) -> list[str]:
     totals = _songs_per_artist(songs)
     highest = _highest_places(songs, totals)
     return _top(totals, lambda artist: (highest[artist],),
-                lambda artist: f"{count_of(totals[artist], 'song')}, highest #{highest[artist]}",
+                lambda artist: (count_of(totals[artist], "song"), f"highest #{highest[artist]}"),
                 lambda total: count_of(total, "song"))
 
 
@@ -89,23 +90,26 @@ def point_leaders(songs: list[ChartSong]) -> list[str]:
             points[artist] += CHART_POINTS_AT_1 + 1 - song.place
     totals, highest = _songs_per_artist(songs), _highest_places(songs, points)
     return _top(points, lambda artist: (-totals[artist], highest[artist]),
-                lambda artist: f"{count_of(points[artist], 'point')} from {count_of(totals[artist], 'song')}",
-                lambda total: count_of(total, "point"))
+                lambda artist: (_pts(points[artist]), count_of(totals[artist], "song")), _pts)
 
 
 def _highest_places(songs: list[ChartSong], artists: Iterable[str]) -> dict[str, int]:
     return {artist: min(song.place for song in songs if artist in _counts_for(song)) for artist in artists}
 
 
-def _top(totals: Counter[str], then: Callable[[str], tuple], describe: Callable[[str], str],
+def _top(totals: Counter[str], then: Callable[[str], tuple], describe: Callable[[str], tuple[str, str]],
          amount: Callable[[int], str]) -> list[str]:
     """
     The LEADERBOARD_SIZE artists with the highest totals, ordered by `then` when level, and how many more are
-    level with the last one. Artists level on their total share a place.
+    level with the last one. Artists level on their total share a place. `describe` gives what goes in the
+    square brackets before an artist and in the round ones after.
     """
     ordered = sorted(totals, key=lambda artist: (-totals[artist], *then(artist), artist.casefold()))
-    lines = [f"`{1 + sum(total > totals[artist] for total in totals.values())}.` **{escape_markdown(artist)}**: "
-             f"{describe(artist)}" for artist in ordered[:LEADERBOARD_SIZE]]
+    lines = []
+    for artist in ordered[:LEADERBOARD_SIZE]:
+        place = 1 + sum(total > totals[artist] for total in totals.values())
+        total, details = describe(artist)
+        lines.append(f"**{place}.** [{total}] {escape_markdown(artist)} ({details})")
     fewest = totals[ordered[len(lines) - 1]]
     left_out = sum(totals[artist] == fewest for artist in ordered[LEADERBOARD_SIZE:])
     if left_out:
@@ -123,4 +127,9 @@ def _name_for(song: ChartSong, artist: str) -> str:
 
 
 def _points(song: ChartSong) -> str:
-    return "" if song.points is None else f" · {song.points}"
+    """The song's points in square brackets, followed by a space, or nothing if they aren't known."""
+    return "" if song.points is None else f"[{_pts(song.points)}] "
+
+
+def _pts(points: int) -> str:
+    return f"{points} {'pt' if points == 1 else 'pts'}"

@@ -23,7 +23,7 @@ MAX_SUGGESTIONS = 25
 MAX_NAME_LENGTH = 100           # the longest value a suggestion can carry
 FILE_NAME = "top_100.txt"
 NO_RANKINGS_YET = "There are no Top 100 rankings yet."
-POINTS_NOTE = "The number after each song is its points. Ties were settled by a tiebreaker or a random draw."
+POINTS_NOTE = "Songs level on points were put in order by a tiebreaker or a random draw."
 
 Places = Literal["1-25", "26-50", "51-75", "76-100", "All"]
 
@@ -101,7 +101,7 @@ async def top_100_artist_points(interaction: discord.Interaction):
     if await _has_ranking(interaction, songs, None):
         await show_results(interaction, "Most Top 100 points of all time", point_leaders(songs), FILE_NAME,
                            "Every year, a song scores 100 points at #1 down to 1 at #100. Songs by members and "
-                           "sub-units count for their group too, and everyone in a collaboration gets its points.")
+                           "sub-units count for their group.")
 
 
 @app_commands.command(name='top-100-number-ones', description="See the #1 song of every year")

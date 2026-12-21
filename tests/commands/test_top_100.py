@@ -43,15 +43,15 @@ class TestLookingBack:
     """The public commands."""
 
     @pytest.mark.parametrize("command, options, title, first, lines", [
-        (top_100, (2026,), "Top 25 songs of 2026", "`1.` Act1 - Song · 5", 25),
-        (top_100, (2026, "76-100"), "Top songs of 2026: 76 to 100", "`76.` Act76 - Song · 5", 25),
-        (top_100, (2026, "All"), "Top 100 songs of 2026", "`1.` Act1 - Song · 5", 100),
-        (top_100, (2025,), "Top 25 songs of 2025", "`1.` IVE - XOXZ", 2),
+        (top_100, (2026,), "Top 25 songs of 2026", "**1.** [5 pts] Act1 - Song", 25),
+        (top_100, (2026, "76-100"), "Top songs of 2026: 76 to 100", "**76.** [5 pts] Act76 - Song", 25),
+        (top_100, (2026, "All"), "Top 100 songs of 2026", "**1.** [5 pts] Act1 - Song", 100),
+        (top_100, (2025,), "Top 25 songs of 2025", "**1.** IVE - XOXZ", 2),
         (top_100_artist, ("ive",), "IVE in the Top 100", "🎵 **2 songs** in the Top 100", 6),
-        (top_100_artists, (), "Most Top 100 songs of all time", "`1.` **IVE**: 2 songs, highest #1", 27),
-        (top_100_artists, (2025,), "Most Top 100 songs in 2025", "`1.` **IVE**: 2 songs, highest #1", 2),
-        (top_100_number_ones, (), "Number ones", "**2026**: Act1 - Song · 5", 2),
-        (top_100_artist_points, (), "Most Top 100 points of all time", "`1.` **IVE**: 199 points from 2 songs", 25),
+        (top_100_artists, (), "Most Top 100 songs of all time", "**1.** [2 songs] IVE (highest #1)", 27),
+        (top_100_artists, (2025,), "Most Top 100 songs in 2025", "**1.** [2 songs] IVE (highest #1)", 2),
+        (top_100_number_ones, (), "Number ones", "**2026**: [5 pts] Act1 - Song", 2),
+        (top_100_artist_points, (), "Most Top 100 points of all time", "**1.** [199 pts] IVE (2 songs)", 25),
     ])
     async def test_the_results_are_posted_for_everyone(self, interaction, command, options, title, first, lines):
         await command.callback(interaction, *options)
@@ -72,7 +72,7 @@ class TestLookingBack:
         await top_100.callback(interaction, 2025)
 
         with_points, without = (reply.embed for reply in interaction.sent)
-        assert with_points.footer.text.startswith("The number after each song is its points.")
+        assert with_points.footer.text.startswith("Songs level on points were put in order")
         assert "footer" not in without.to_dict()
 
     async def test_a_ranking_too_long_for_an_embed_is_sent_as_a_file(self, interaction):
@@ -82,7 +82,7 @@ class TestLookingBack:
 
         [reply] = interaction.sent
         text = reply.kwargs["file"].fp.read().decode()
-        assert "`100.` A very long name for an artist number 100 - Song · 5" in text
+        assert "**100.** [5 pts] A very long name for an artist number 100 - Song" in text
         assert text.endswith("a random draw.")
 
     @pytest.mark.parametrize("command, options, text", [
