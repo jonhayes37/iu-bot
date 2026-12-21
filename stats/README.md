@@ -51,7 +51,6 @@ run, not an assistant.**
   Fun 3 (`MINIMUM_NOMINATIONS`). The average is awards won out of all nominations in that family.
 - **Share of ballots** is how many of an award's ballots had the nominee in their top 3. It is split by award
   family, since it's easier to reach in awards with few nominees.
-- **2nd places, closest wins, margins and share of ballots cover 2021 on**, since 2020's ballots weren't kept.
 - **Closest wins** lists every award tied on points, grouped by how far the tie went, the furthest first: a shared
   award, a tiebreak vote, then 3rd, 2nd and 1st choices. `(4 to 3)` is the count that decided it. For a winner the
   ballots didn't pick, the row says what everyone in the tie was level on.

@@ -7,7 +7,6 @@ Reads the snapshot of the bot's databases, so take a new one first (`make db-sna
 
 Members and sub-units count towards their group ("Yeji (Itzy)" is a nomination for Itzy, not Yeji), and an
 artist without a group counts as themselves. With --own, every artist counts only for what names them.
-Stats that need ballots cover 2021 on: 2020's weren't kept.
 """
 
 import argparse

@@ -308,7 +308,7 @@ suggested as you type, and retired awards are included. A year appears once `/en
 nothing shows while voting is open. How people voted is never shown.
 
 A win counts for the artists the nominee names and for the group in its brackets, so `Gaeul (IVE) - Odd` is a win for
-both Gaeul and IVE. The 2020 ballots weren't kept, so that year shows nominees without points.
+both Gaeul and IVE.
 
 | Command | Who | Description |
 | --- | --- | --- |

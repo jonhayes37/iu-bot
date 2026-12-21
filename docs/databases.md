@@ -82,10 +82,10 @@ Only read (`SELECT`) while the bot is running.
 The lists, nominations, ballots and winners of 2020-2025 were collected with Google Forms and imported in
 one go, so they have a few differences from later years:
 
-- 2020 has lists, finalists and winners only: its ballots were anonymous and there were no nominations or
-  honourable mentions.
+- 2020 has no nominations or honourable mentions. Its ballots were anonymous, so each has a made-up `user_id`:
+  -2020001 to -2020012 for the HMAs and -2020101 to -2020115 for the Hall of Fame. The two can't be matched up.
 - Some ballots up to 2023 have no 2nd or 3rd choice (`NULL`).
-- Members who left and whose ID isn't known have a negative `user_id`.
+- Members who left and whose ID isn't known also have a negative `user_id` (-1 and -2).
 - `hma_winners` is the official result. It can differ from the ballots, because ties were sometimes
   settled by another vote; `tiebreak` says how. `/end-of-year-close` adds each year's winners.
 - `hma_nominee_artists` says who each nominee, and so each winner, counts for. `credited` is an artist the

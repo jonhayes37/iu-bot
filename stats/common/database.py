@@ -2,7 +2,6 @@
 Reads the snapshot of the bot's databases (`make db-snapshot`). The only place in stats/ with SQL.
 
 The snapshot is opened read-only. What the reports get is plain data, with the quirks dealt with here:
-- 2020's ballots were anonymous and weren't kept, so its awards have no ballots.
 - Up to 2023 some ballots leave out the 2nd or 3rd choice.
 - Winners are the official ones, which can differ from the ballots when a tie was settled another way.
 - Awards given to something other than an artist (Least Bad Label) are left out.
