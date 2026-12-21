@@ -19,7 +19,40 @@ with the chart for the Top 100 and the Top 15 So Far.
 | Hall of Fame nominees (choosing them) | `/export-end-of-year-nominations` → `hall_of_fame_<year>.txt` | `uv run python -m stats.hall_of_fame stats/data/hhof/hall_of_fame_2026.txt` |
 | What Are You Listening To, all time | the old spreadsheet (`.csv`) and/or every `/export-lists` file, oldest first | `uv run python -m stats.waylt_all_time Picks.csv stats/data/waylt/*_stats.txt` |
 
+| All-time HMA stats (to post in Discord) | `make stats-snapshot` → a copy of the bot's databases | `uv run python -m stats.hma_all_time` |
+
 The HMA and Hall of Fame results come from `/end-of-year-results` in Discord.
+
+## The database snapshot
+
+`make stats-snapshot` copies `hmas.db`, `top_songs.db` and `hall_of_fame.db` from the bot's container over SSH into
+`stats/data/db/` (git-ignored: they hold members' IDs and ballots). Set the server once, in `stats/data/nas.mk`:
+
+```make
+NAS := root@192.168.0.10
+CONTAINER := IUBot
+```
+
+It opens the live databases read-only, and only replaces the earlier snapshot once every copy has passed SQLite's
+integrity check. It needs your SSH key on the server (it never asks for a password). Run it when the data has
+changed, after `/end-of-year-close` for the HMA stats. **It reads the live databases, so it's for the admin to
+run, not an assistant.**
+
+## All-time HMA stats
+
+`stats.hma_all_time` prints every list ready to paste into Discord and saves it in `stats/output/` (Discord takes
+2,000 characters a message, so post a few lists at a time). `--places N` sets how many places each list has.
+
+- **Members and sub-units count towards their group**, so `Yeji (Itzy) - River` is a nomination for Itzy, and an
+  artist without a group counts as themselves. `--own` counts artists only for what names them. The groups are the
+  brackets in the nominee names (see "Writing HMA nominees" in the [README](../README.md)).
+- **Win %** needs a minimum number of nominations, so one lucky win doesn't top the list: Daesang 3, Bonsang 4,
+  Fun 3 (`MINIMUM_NOMINATIONS`). The average is awards won out of all nominations in that family.
+- **Share of ballots** is how many of an award's ballots had the nominee in their top 3. It is split by award
+  family, since it's easier to reach in awards with few nominees.
+- **2nd places, closest wins, margins and share of ballots cover 2021 on**, since 2020's ballots weren't kept.
+- **Winners are the official ones.** Yuju's 2022 Best OST isn't in the closest wins: she was 2nd on the ballots.
+- **Least Bad Label** is left out, since labels aren't artists.
 
 ## Input format
 
@@ -177,6 +210,9 @@ ways still counts as shared.
 | `hma_nominations.py` | The HMA nominations tally |
 | `hall_of_fame.py` | The Hall of Fame nominations ranking |
 | `waylt.py`, `waylt_all_time.py` | The What Are You Listening To reports |
+| `hma_all_time.py` | The all-time HMA stats |
+| `snapshot.py` | Copies the bot's databases (`make stats-snapshot`) |
+| `common/database.py` | Reads the snapshot. The only module with SQL |
 | `common/parsing.py` | Reads the export files |
 | `common/normalize.py` | Matches names; `ARTIST_ALIASES` |
 | `common/tally.py` | Counts points, picks and #1s; ranks with the tiebreaks |

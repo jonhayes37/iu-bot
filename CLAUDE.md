@@ -17,7 +17,7 @@ All code lives in `iu/` and imports are **relative to `iu/`** (`from db.lists im
 - `services/` — `youtube.py` (YouTube Data API client, one client per thread; the HTTP layer isn't thread-safe), `hma_categories.py` (the active HMA categories held in memory for the category suggestions; loaded in `setup_hook`, call `forget_categories()` after changing the categories), and the listen game helpers: `listen_game.py` (`require_active_round`, `send_dm`, `update_submission_tracker`), `listen_game_playlist.py`, `listen_game_reveal.py`.
 - `utils/` — pure helpers (`strings.py`, `validation.py`, `end_of_year.py`, `ballots.py`, `songs.py`, `nominees.py`).
 
-Outside `iu/`, `stats/` is a separate package (imported as `stats.common...`, run with `uv run python -m stats.<script>` from the repo root) that makes the community stats for the list videos from the files `/export-lists` and `/export-end-of-year-nominations` write. It isn't part of the bot or the Docker image; see [stats/README.md](stats/README.md). Both exports head each list with `--- username ---`, which `stats/common/parsing.py` relies on, so keep the two in step if you change an export's layout.
+Outside `iu/`, `stats/` is a separate package (imported as `stats.common...`, run with `uv run python -m stats.<script>` from the repo root) that makes the community stats for the list videos from the files `/export-lists` and `/export-end-of-year-nominations` write. It isn't part of the bot or the Docker image; see [stats/README.md](stats/README.md). The all-time HMA stats instead read a snapshot of the databases (`make stats-snapshot`) through `stats/common/database.py`, the only module there with SQL. Both exports head each list with `--- username ---`, which `stats/common/parsing.py` relies on, so keep the two in step if you change an export's layout.
 
 ## Commands
 
@@ -28,6 +28,7 @@ uv run pytest --cov=iu     # tests; CI then requires coverage >= 98% (lines and 
 uv add <package>           # add a runtime dependency (edits pyproject.toml and uv.lock); add --dev for a dev tool
 uv lock --upgrade          # refresh the transitive versions only: direct deps are pinned with ==, so bump those in pyproject.toml (docs/playbook.md 1.9)
 make upgrade-deps         # re-pin every outdated direct dependency, then uv lock --upgrade; upgrade-deps-dry-run only lists
+make stats-snapshot       # copy the live databases to stats/data/db/ for stats/ (reads production: the admin runs it, never an assistant)
 make build-push           # docker build (linux/amd64), tag, push jonhayes37/iu-bot (:latest and :<commit>)
 uv run python iu/main.py   # run locally (needs env vars below)
 ```

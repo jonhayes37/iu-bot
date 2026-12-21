@@ -1,5 +1,5 @@
 # docker login -u jonhayes37
-.PHONY: upgrade-deps upgrade-deps-dry-run
+.PHONY: upgrade-deps upgrade-deps-dry-run ensure-docker build-push stats-snapshot
 
 IMAGE := jonhayes37/iu-bot
 # Every push is also tagged with the commit, so a bad release can be rolled back to a known tag.
@@ -23,3 +23,12 @@ build-push: ensure-docker
 	docker push $(IMAGE)
 	docker push $(IMAGE):$(VERSION)
 	@echo "Pushed $(IMAGE):latest and $(IMAGE):$(VERSION)"
+
+# Where the stats snapshot comes from: NAS (SSH address) and CONTAINER, set in a git-ignored file
+-include stats/data/nas.mk
+CONTAINER ?= IUBot
+
+# Copies the databases the stats use to stats/data/db/. Read-only: see stats/snapshot.py.
+stats-snapshot:
+	@test -n "$(NAS)" || { echo "Set NAS first, e.g. echo 'NAS := root@192.168.0.10' > stats/data/nas.mk"; exit 1; }
+	uv run python -m stats.snapshot $(NAS) $(CONTAINER)
