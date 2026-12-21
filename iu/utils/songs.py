@@ -60,8 +60,11 @@ def without_guests(name: str) -> str:
 
 
 def _key(text: str) -> str:
-    """Lowercase letters and digits only: no accents, spaces or punctuation, but Mamamoo+ isn't Mamamoo."""
-    decomposed = unicodedata.normalize("NFKD", text.replace("+", "plus"))
+    """
+    Lowercase letters and digits only: no accents, spaces or punctuation, but Mamamoo+ isn't Mamamoo and
+    tripleS ∞ isn't tripleS.
+    """
+    decomposed = unicodedata.normalize("NFKD", text.replace("+", "plus").replace("∞", "infinity"))
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
     return re.sub(r"[\W_]+", "", plain.casefold())
 

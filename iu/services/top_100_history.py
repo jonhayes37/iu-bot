@@ -6,7 +6,7 @@ and for the groups in its brackets.
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from discord.utils import escape_markdown
 
@@ -14,8 +14,10 @@ from db.top_songs import ChartSong
 from utils.history import best_year, count_of, find_name, matching_names
 from utils.songs import artist_key
 
-# How many artists the leaderboard shows
+# How many artists the leaderboards show
 LEADERBOARD_SIZE = 25
+# What a #1 scores in the points leaderboard, whatever points it had; each place below scores one less
+CHART_POINTS_AT_1 = 100
 
 
 def years_of(songs: Iterable[ChartSong]) -> list[int]:
@@ -69,17 +71,45 @@ def artist_history(songs: list[ChartSong], artist: str) -> list[str]:
 def leaderboard(songs: list[ChartSong]) -> list[str]:
     """The artists with the most songs. Artists level on songs share a place, the highest charting first."""
     totals = _songs_per_artist(songs)
-    highest = {artist: min(song.place for song in songs if artist in _counts_for(song)) for artist in totals}
-    ordered = sorted(totals, key=lambda artist: (-totals[artist], highest[artist], artist.casefold()))
-    lines = []
-    for artist in ordered[:LEADERBOARD_SIZE]:
-        place = 1 + sum(total > totals[artist] for total in totals.values())
-        lines.append(f"`{place}.` **{escape_markdown(artist)}**: {count_of(totals[artist], 'song')}, "
-                     f"highest #{highest[artist]}")
+    highest = _highest_places(songs, totals)
+    return _top(totals, lambda artist: (highest[artist],),
+                lambda artist: f"{count_of(totals[artist], 'song')}, highest #{highest[artist]}",
+                lambda total: count_of(total, "song"))
+
+
+def point_leaders(songs: list[ChartSong]) -> list[str]:
+    """
+    The artists with the most chart points: a song scores 101 minus its place (100 at #1, 1 at #100) in its year,
+    and an artist's points are those of every song that counts for them. Level artists share a place, the one
+    with more songs first, then the highest charting.
+    """
+    points = Counter({artist: 0 for artist in _songs_per_artist(songs)})
+    for song in songs:
+        for artist in _counts_for(song):
+            points[artist] += CHART_POINTS_AT_1 + 1 - song.place
+    totals, highest = _songs_per_artist(songs), _highest_places(songs, points)
+    return _top(points, lambda artist: (-totals[artist], highest[artist]),
+                lambda artist: f"{count_of(points[artist], 'point')} from {count_of(totals[artist], 'song')}",
+                lambda total: count_of(total, "point"))
+
+
+def _highest_places(songs: list[ChartSong], artists: Iterable[str]) -> dict[str, int]:
+    return {artist: min(song.place for song in songs if artist in _counts_for(song)) for artist in artists}
+
+
+def _top(totals: Counter[str], then: Callable[[str], tuple], describe: Callable[[str], str],
+         amount: Callable[[int], str]) -> list[str]:
+    """
+    The LEADERBOARD_SIZE artists with the highest totals, ordered by `then` when level, and how many more are
+    level with the last one. Artists level on their total share a place.
+    """
+    ordered = sorted(totals, key=lambda artist: (-totals[artist], *then(artist), artist.casefold()))
+    lines = [f"`{1 + sum(total > totals[artist] for total in totals.values())}.` **{escape_markdown(artist)}**: "
+             f"{describe(artist)}" for artist in ordered[:LEADERBOARD_SIZE]]
     fewest = totals[ordered[len(lines) - 1]]
     left_out = sum(totals[artist] == fewest for artist in ordered[LEADERBOARD_SIZE:])
     if left_out:
-        lines += ["", f"*{left_out} more with {count_of(fewest, 'song')}.*"]
+        lines += ["", f"*{left_out} more with {amount(fewest)}.*"]
     return lines
 
 

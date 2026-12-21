@@ -329,6 +329,7 @@ video is out. Songs by members and sub-units count for their group too.
 | `/top-100 year [places]` | Everyone | The year's top 25 songs with their points, or places 26-50, 51-75, 76-100 or all of them |
 | `/top-100-artist artist` | Everyone | An artist's songs in every year's Top 100, with their total, highest place and best year |
 | `/top-100-artists [year]` | Everyone | The 25 artists with the most Top 100 songs, of all time or in one year |
+| `/top-100-artist-points` | Everyone | The 25 artists with the most Top 100 points of all time. Every year, a song scores 100 points at #1 down to 1 at #100 (whatever its points in the votes), and a collaboration's points go to everyone in it |
 | `/top-100-number-ones` | Everyone | Every year's #1 song |
 | `/top-100-set year file` | Admin | Saves a year's final Top 100 from a text file, instead of any saved before for that year |
 

@@ -29,6 +29,10 @@ def test_parentheses_inside_a_name_are_kept(a, b):
     assert artist_key(a) == artist_key(b) == norm_key(b)
 
 
+def test_a_symbol_that_is_the_name_of_a_sub_unit_is_kept():
+    assert artist_key("tripleS ∞") == artist_key("TRIPLES ∞") != artist_key("tripleS")
+
+
 @pytest.mark.parametrize("a, b", [
     ("I DONT CARE", "I DON'T CARE"),
     ("Moonwalkin’", "Moonwalkin'"),

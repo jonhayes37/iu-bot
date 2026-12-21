@@ -6,8 +6,8 @@ import discord
 import pytest
 
 from commands.top_100 import (
-    MAX_FILE_SIZE, artist_autocomplete, top_100, top_100_artist, top_100_artists, top_100_number_ones, top_100_set,
-    year_autocomplete
+    MAX_FILE_SIZE, artist_autocomplete, top_100, top_100_artist, top_100_artist_points, top_100_artists,
+    top_100_number_ones, top_100_set, year_autocomplete
 )
 from config import Database
 from db.top_songs import get_top_100_songs, save_top_100
@@ -51,6 +51,7 @@ class TestLookingBack:
         (top_100_artists, (), "Most Top 100 songs of all time", "`1.` **IVE**: 2 songs, highest #1", 27),
         (top_100_artists, (2025,), "Most Top 100 songs in 2025", "`1.` **IVE**: 2 songs, highest #1", 2),
         (top_100_number_ones, (), "Number ones", "**2026**: Act1 - Song · 5", 2),
+        (top_100_artist_points, (), "Most Top 100 points of all time", "`1.` **IVE**: 199 points from 2 songs", 25),
     ])
     async def test_the_results_are_posted_for_everyone(self, interaction, command, options, title, first, lines):
         await command.callback(interaction, *options)
@@ -60,6 +61,11 @@ class TestLookingBack:
         assert reply.embed.title == title
         shown = reply.embed.description.split("\n")
         assert (shown[0], len(shown)) == (first, lines)
+
+    async def test_how_the_points_leaderboard_counts_is_explained(self, interaction):
+        await top_100_artist_points.callback(interaction)
+
+        assert interaction.sent[0].embed.footer.text.startswith("Every year, a song scores 100 points at #1")
 
     async def test_points_are_only_explained_when_there_are_some(self, interaction):
         await top_100.callback(interaction, 2026)
@@ -99,7 +105,8 @@ class TestLookingBack:
 
 
 @pytest.mark.parametrize("command, options", [
-    (top_100, (2026,)), (top_100_artist, ("IVE",)), (top_100_artists, ()), (top_100_number_ones, ())])
+    (top_100, (2026,)), (top_100_artist, ("IVE",)), (top_100_artists, ()), (top_100_number_ones, ()),
+    (top_100_artist_points, ())])
 async def test_nothing_shows_before_a_ranking_is_uploaded(interaction, command, options):
     await command.callback(interaction, *options)
 

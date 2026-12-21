@@ -33,7 +33,8 @@ def test_an_artist_is_recognised_however_it_is_typed(one, other):
     assert artist_key(one) == artist_key(other)
 
 
-@pytest.mark.parametrize("one, other", [("Mamamoo", "Mamamoo+"), ("Younha", "Youha"), ("NCT 127", "NCT Dream")])
+@pytest.mark.parametrize("one, other", [
+    ("Mamamoo", "Mamamoo+"), ("Younha", "Youha"), ("NCT 127", "NCT Dream"), ("tripleS", "tripleS ∞")])
 def test_different_artists_stay_apart(one, other):
     assert artist_key(one) != artist_key(other)
 

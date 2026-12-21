@@ -8,7 +8,7 @@ from discord import app_commands
 from db.top_songs import ChartSong, get_top_100_songs, save_top_100
 from services.top_100 import LONGEST_RANKING, RankingFileError, read_ranking
 from services.top_100_history import (
-    artist_history, find_artist, leaderboard, matching_artists, number_ones, year_chart, years_of
+    artist_history, find_artist, leaderboard, matching_artists, number_ones, point_leaders, year_chart, years_of
 )
 from ui.results import refuse, show_results
 from utils.discord_files import text_file
@@ -92,6 +92,16 @@ async def top_100_artists(interaction: discord.Interaction, year: int | None = N
     chosen = [song for song in songs if year in (None, song.year)]
     await show_results(interaction, f"Most Top 100 songs {f'in {year}' if year else 'of all time'}",
                        leaderboard(chosen), FILE_NAME, "Songs by members and sub-units count for their group too.")
+
+
+@app_commands.command(name='top-100-artist-points',
+                      description="See which artists have the most Top 100 points of all time")
+async def top_100_artist_points(interaction: discord.Interaction):
+    songs = get_top_100_songs()
+    if await _has_ranking(interaction, songs, None):
+        await show_results(interaction, "Most Top 100 points of all time", point_leaders(songs), FILE_NAME,
+                           "Every year, a song scores 100 points at #1 down to 1 at #100. Songs by members and "
+                           "sub-units count for their group too, and everyone in a collaboration gets its points.")
 
 
 @app_commands.command(name='top-100-number-ones', description="See the #1 song of every year")

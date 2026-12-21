@@ -44,8 +44,8 @@ PARENTHETICAL = re.compile(r"\s*[(\[][^)\]]*[)\]](?=\s|$)")
 
 
 def norm_key(text: str) -> str:
-    """Lowercase, with every space, punctuation mark and symbol removed."""
-    return re.sub(r"[\W_]+", "", text.casefold())
+    """Lowercase, with every space, punctuation mark and symbol removed (but tripleS ∞ isn't tripleS)."""
+    return re.sub(r"[\W_]+", "", text.replace("∞", "infinity").casefold())
 
 
 def _base(text: str) -> str:
