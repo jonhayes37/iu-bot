@@ -4,14 +4,14 @@ import pytest
 
 from config import Database
 from db.hall_of_fame import add_hall_of_famer, get_hall_of_famers, save_hof_vote
-from db.hmas import Win, get_hma_winners, remove_category, save_hma_vote
-from db.top_songs import save_top_songs
+from db.hmas import Win, get_hma_winners, remove_category, save_hma_vote, set_final_nominees
 from services.end_of_year_winners import Tie, record_winners, settle_tie, winners_text
+from utils.nominees import NomineeArtists
 
 
 @pytest.fixture(autouse=True)
 def _databases(databases):
-    databases(Database.HMAS, Database.HALL_OF_FAME, Database.TOP_SONGS)
+    databases(Database.HMAS, Database.HALL_OF_FAME)
 
 
 def _vote(category, *ballots, year=2026):
@@ -29,7 +29,7 @@ def _class_of_2026():
 
 
 class TestHmaWinners:
-    """The winner of every award the ballots decide is saved, with the artists it names."""
+    """The winner of every award the ballots decide is saved."""
 
     def test_no_ballots(self):
         outcome = record_winners(2026)
@@ -41,7 +41,7 @@ class TestHmaWinners:
 
         outcome = record_winners(2026)
 
-        assert outcome.wins == [Win("soty", "IVE - Heya", ("IVE",))]
+        assert outcome.wins == [Win("soty", "IVE - Heya")]
         assert get_hma_winners(2026) == outcome.wins
 
     def test_a_tie_on_points_says_what_settled_it(self):
@@ -50,17 +50,6 @@ class TestHmaWinners:
         [win] = record_winners(2026).wins
 
         assert (win.winner, win.tiebreak) == ("A", "Most 1st choices")
-
-    def test_artists_are_spelled_as_in_the_lists(self):
-        save_top_songs(2026, 1, "jo", "", "1. StayC // Bebe", "", "", "", "")
-        _vote("best_gg", ("STAYC", "B", "C"))
-
-        assert record_winners(2026).wins == [Win("best_gg", "STAYC", ("StayC",))]
-
-    def test_a_sub_unit_counts_as_one_act(self):
-        _vote("best_subunit", ("Red Velvet - Irene & Seulgi", "B", "C"))
-
-        assert record_winners(2026).wins[0].artists == ("Irene & Seulgi",)
 
     def test_a_category_removed_from_the_awards_is_left_out(self):
         _vote("best_ost", ("A", "B", "C"))
@@ -92,7 +81,7 @@ class TestTies:
     def test_one_winner_can_be_chosen(self):
         assert settle_tie(2026, self._tied(), ["B"])
 
-        assert get_hma_winners(2026) == [Win("soty", "B", ("B",), "Tiebreaker")]
+        assert get_hma_winners(2026) == [Win("soty", "B", "Tiebreaker")]
         assert not record_winners(2026).ties
 
     def test_the_award_can_be_shared(self):
@@ -175,15 +164,17 @@ class TestWinnersText:
         assert winners_text(2026) == ""
 
     def test_lists_everyone_with_who_the_win_counts_for(self):
-        _vote("best_collab", ("Yena ft. Bibi - Smiley", "B", "C"))
+        winner = "Minnie (i-dle) ft. Bibi - Smiley"
+        set_final_nominees(2026, "best_collab", [winner], {winner: NomineeArtists(("Minnie", "Bibi"), ("i-dle",))})
+        _vote("best_collab", (winner, "B", "C"))
         _vote("soty", ("A", "B", "C"), ("B", "A", "C"))
         _vote_hof(("IVE", "XG", "QWER"))
         settle_tie(2026, record_winners(2026).ties[0], ["A"])
 
         assert winners_text(2026) == (
             "HallyU Hall of Fame: IVE, QWER, XG\n"
-            "Best Collaboration: Yena ft. Bibi - Smiley  [counts for: Yena, Bibi]\n"
-            "Song of the Year: A  [counts for: A]  (Tiebreaker)")
+            "Best Collaboration: Minnie (i-dle) ft. Bibi - Smiley  [counts for: Minnie, Bibi, i-dle]\n"
+            "Song of the Year: A  (Tiebreaker)")
 
     def test_a_win_without_artists(self, execute):
         execute(Database.HMAS, "INSERT INTO hma_winners VALUES (2021, 'least_bad_label', 'P Nation', NULL)")

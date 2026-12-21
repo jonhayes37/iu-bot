@@ -246,6 +246,29 @@ ranked: 1st choice is worth 3 points, 2nd choice 2, and 3rd choice 1.
   vote are marked with a clock, and finished ones with a tick. A category needs at least 3
   finalists before it can be voted on.
 
+### Writing HMA nominees
+
+`/hma-set-nominees` also records who each nominee counts for in the all-time stats, so how you write a
+nominee matters. **Put a member's or sub-unit's group in brackets, straight after their name:**
+
+| You write | Credited | Related group |
+| --- | --- | --- |
+| `IVE - HEYA` | IVE | |
+| `Minho (SHINee)` | Minho | SHINee |
+| `Yeji (Itzy) - River` | Yeji | Itzy |
+| `Taeyong (NCT 127, NCT) - Ay-yo` | Taeyong | NCT 127, NCT |
+| `Irene & Seulgi (Red Velvet)` | Irene & Seulgi | Red Velvet |
+| `Yena ft. Bibi - Smiley` | Yena, Bibi | |
+
+- Leave the brackets out when the group has disbanded or they have left it. Nothing is filled in for you.
+- `&`, commas, `ft.`, `feat.`, a small `x` and `+` separate artists, and a guest in the title, `(feat. X)`, is credited.
+- Brackets in the title are just part of it: `Maniac (orig. Stray Kids)`.
+- The group goes after the member: write `Lily (NMIXX)`, not `NMIXX Lily`.
+
+IU's reply lists who each nominee counts for, and points out artists nominated for the first time, an artist
+with a group they haven't had before, and anyone who had a group last time but not now. To fix something, run
+the command again with the whole list.
+
 ### Phase 3: Closing and results
 
 Once final voting is over, `/end-of-year-close` closes the year: every end of year post's buttons are

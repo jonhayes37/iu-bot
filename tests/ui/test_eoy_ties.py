@@ -15,7 +15,7 @@ HALL_OF_FAME = Tie("HallyU Hall of Fame", ("Apink", "EXO", "GOT7"), 1)
 
 @pytest.fixture(autouse=True)
 def _databases(databases):
-    databases(Database.HMAS, Database.HALL_OF_FAME, Database.TOP_SONGS)
+    databases(Database.HMAS, Database.HALL_OF_FAME)
 
 
 def _menus(view):

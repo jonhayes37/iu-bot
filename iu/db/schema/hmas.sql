@@ -117,18 +117,19 @@ CREATE TABLE IF NOT EXISTS hma_winners (
     FOREIGN KEY (category_id) REFERENCES hma_categories(category_id) ON DELETE CASCADE
 );
 
--- The artists a win counts for. 'credited': named in the win (Yeji, or each side of a collaboration).
--- 'related': the group a credited member or sub-unit belongs to (Itzy, for Yeji), only if the group
--- had not disbanded by then. An award to something other than an artist (a label) has no rows.
-CREATE TABLE IF NOT EXISTS hma_winner_artists (
+-- Who each nominee (and so each winner) counts for, from how it is written in /hma-set-nominees.
+-- 'credited': an artist the nominee names (Yeji, or each side of a collaboration).
+-- 'related': the group given in brackets, "Yeji (Itzy)". An act's own nominations are its credited rows;
+-- with its members and sub-units, count both. A nominee that isn't an artist (a label) has no rows.
+CREATE TABLE IF NOT EXISTS hma_nominee_artists (
     award_year INTEGER NOT NULL,
     category_id TEXT NOT NULL,
-    winner_name TEXT NOT NULL,
+    nominee_name TEXT NOT NULL,
     artist TEXT NOT NULL,
     relation TEXT NOT NULL CHECK (relation IN ('credited', 'related')),
-    PRIMARY KEY (award_year, category_id, winner_name, artist),
-    FOREIGN KEY (award_year, category_id, winner_name)
-        REFERENCES hma_winners(award_year, category_id, winner_name) ON DELETE CASCADE
+    PRIMARY KEY (award_year, category_id, nominee_name, artist),
+    FOREIGN KEY (category_id, award_year, nominee_name)
+        REFERENCES hma_final_nominees(category_id, award_year, nominee_name) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_hma_winner_artists_artist ON hma_winner_artists(artist);
+CREATE INDEX IF NOT EXISTS idx_hma_nominee_artists_artist ON hma_nominee_artists(artist);

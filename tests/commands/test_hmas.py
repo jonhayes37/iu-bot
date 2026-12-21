@@ -6,7 +6,7 @@ from commands.hmas import end_of_year_hma_suggestions, hma_nomination_export, hm
 from config import Database
 from db.bot import EndOfYearPost, EndOfYearPostKind, close_end_of_year, get_end_of_year_posts
 from db.hmas import (
-    get_hma_final_nominees, remove_category, replace_user_nominations, save_category_suggestion,
+    get_hma_final_nominees, get_nominee_credits, remove_category, replace_user_nominations, save_category_suggestion,
     set_final_nominees
 )
 from ui.hma_suggestions import HMASuggestionsHub
@@ -15,7 +15,7 @@ from utils.validation import MAX_BALLOT_NOMINEES, MAX_BALLOT_NOMINEE_LENGTH
 
 @pytest.fixture(autouse=True)
 def _hmas_database(databases, frozen_time):
-    databases(Database.HMAS, Database.BOT)
+    databases(Database.HMAS, Database.BOT, Database.TOP_SONGS)
     frozen_time("2026-10-15 12:00:00")
 
 
@@ -89,7 +89,34 @@ class TestSetNominees:
 
         assert get_hma_final_nominees(2026, "soty") == ["aespa - Supernova", "IU - Love wins all", "IVE - HEYA"]
         assert admin_interaction.sent[0].content == (
-            "✅ **Saved 3 nominees for `soty` (2026)!**\n\n• IVE - HEYA\n• aespa - Supernova\n• IU - Love wins all")
+            "✅ **Saved 3 nominees for `soty` (2026)!**\n\n"
+            "• IVE - HEYA → IVE\n• aespa - Supernova → aespa\n• IU - Love wins all → IU\n\n"
+            "🆕 First nomination: IVE, aespa, IU")
+
+    async def test_the_reply_shows_the_group_each_member_counts_for(self, admin_interaction):
+        await hma_set_nominees.callback(admin_interaction, "best_dance_cover", "Yeji (Itzy) - River | IVE - Genie | IU")
+
+        content = admin_interaction.sent[0].content
+        assert "• Yeji (Itzy) - River → Yeji (related: Itzy)\n• IVE - Genie → IVE\n" in content
+        assert "🆕 New artist and group: Yeji → Itzy" in content
+        assert [credit.artists.related for credit in get_nominee_credits()] == [(), (), ("Itzy",)]
+
+    async def test_no_notes_when_everyone_was_seen_before(self, admin_interaction):
+        await hma_set_nominees.callback(admin_interaction, "soty", "IVE - HEYA | aespa - Supernova | IU - Eight")
+
+        await hma_set_nominees.callback(admin_interaction, "mvoty", "IVE - HEYA | aespa - Supernova | IU - Eight")
+
+        assert admin_interaction.sent[1].content.endswith("• IU - Eight → IU")
+
+    async def test_a_reply_too_long_for_a_message_is_attached(self, admin_interaction):
+        nominees = [f"Act {i} - " + "x" * 80 for i in range(MAX_BALLOT_NOMINEES)]
+
+        await hma_set_nominees.callback(admin_interaction, "soty", " | ".join(nominees))
+
+        [reply] = admin_interaction.sent
+        assert "Who each one counts for is in the file." in reply.content
+        text = reply.kwargs["file"].fp.read().decode("utf-8")
+        assert text.startswith(f"• {nominees[0]} → Act 0\n")
 
     @pytest.mark.parametrize("text", ["", "|", "  |  "])
     async def test_a_list_with_no_names_is_refused(self, admin_interaction, text):

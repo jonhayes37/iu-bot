@@ -124,6 +124,12 @@ def initialize_databases():
         except Exception as e:
             logger.error("Failed to update the %s table: %s", table, e)
 
+    if Database.HMAS.path:
+        try:
+            _move_winner_artists(Database.HMAS.path)
+        except Exception as e:
+            logger.error("Failed to move the hma_winner_artists rows: %s", e)
+
     logger.info("All databases initialized successfully.")
 
 
@@ -239,3 +245,43 @@ def _allow_partial_ballots(db_path: str, table: str, table_sql: str):
             conn.rollback()
             raise
         logger.info("Rebuilt %s so a ballot can leave out its 2nd or 3rd choice (%d ballots kept).", table, copied)
+
+
+def _move_winner_artists(db_path: str):
+    """
+    Moves hma_winner_artists into hma_nominee_artists, which holds the same rows for every nominee, not only
+    the winners. The old table is dropped only once every one of its rows is in the new one; otherwise
+    nothing changes. A no-op once it has been moved.
+    """
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        if not conn.execute("PRAGMA table_info(hma_winner_artists)").fetchall():
+            return
+
+        backup_path = f"{db_path}.before-nominee-artists"
+        if not os.path.exists(backup_path):
+            with contextlib.closing(sqlite3.connect(backup_path)) as backup:
+                conn.backup(backup)
+            logger.info("Saved a copy of the database to %s", backup_path)
+
+        conn.execute("PRAGMA foreign_keys = ON")    # a winner that isn't a nominee stops the move
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("""
+                INSERT INTO hma_nominee_artists (award_year, category_id, nominee_name, artist, relation)
+                SELECT award_year, category_id, winner_name, artist, relation FROM hma_winner_artists
+                WHERE true ON CONFLICT DO NOTHING
+            """)
+            total, moved = conn.execute("""
+                SELECT COUNT(*), COUNT(new.artist) FROM hma_winner_artists AS old
+                LEFT JOIN hma_nominee_artists AS new
+                    ON new.award_year = old.award_year AND new.category_id = old.category_id
+                    AND new.nominee_name = old.winner_name AND new.artist = old.artist AND new.relation = old.relation
+            """).fetchone()
+            if moved != total:
+                raise sqlite3.IntegrityError(f"only {moved} of {total} rows would be kept")
+            conn.execute("DROP TABLE hma_winner_artists")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        logger.info("Moved hma_winner_artists into hma_nominee_artists (%d rows kept).", total)

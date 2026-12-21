@@ -2,7 +2,7 @@
 
 import pytest
 
-from utils.songs import artist_key, credited_artists, split_song, title_key
+from utils.songs import artist_key, split_song, title_key
 
 
 @pytest.mark.parametrize("line, song", [
@@ -51,26 +51,3 @@ def test_a_title_is_recognised_however_it_is_typed(one, other):
 def test_a_name_of_only_notes_symbols_or_hangul_still_has_a_key(name):
     assert artist_key(name)
     assert title_key(name)
-
-
-@pytest.mark.parametrize("winner, artists", [
-    ("IVE", ["IVE"]),
-    ("Itzy - Wannabe", ["Itzy"]),
-    ("Yeji (Itzy) - River", ["Yeji"]),
-    ("Yena ft. Bibi - Smiley", ["Yena", "Bibi"]),
-    ("Key & Taeyeon - Hate That...", ["Key", "Taeyeon"]),
-    ("LE SSERAFIM, ILLIT & KATSEYE - ICONIC BY MISTAKE", ["LE SSERAFIM", "ILLIT", "KATSEYE"]),
-    ("(G)I-DLE - Wife", ["(G)I-DLE"]),
-    ("Gyubin - Hold My Hand (orig. IU)", ["Gyubin"]),
-])
-def test_credited_artists(winner, artists):
-    assert credited_artists(winner) == artists
-
-
-@pytest.mark.parametrize("winner, unit", [
-    ("Irene & Seulgi (Red Velvet)", "Irene & Seulgi"),
-    ("Red Velvet - Irene & Seulgi", "Irene & Seulgi"),
-    ("tripleS Visionary Vision", "tripleS Visionary Vision"),
-])
-def test_a_sub_unit_is_credited_as_one_act(winner, unit):
-    assert credited_artists(winner, is_sub_unit=True) == [unit]

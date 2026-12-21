@@ -10,11 +10,16 @@ from db.hmas import (
     get_current_categories_by_family
 )
 from services.hma_categories import forget_categories, matching_categories
+from services.hma_nominee_artists import read_nominees
 from ui.end_of_year import post_hub
 from ui.hma_nominations import MAX_BOX_TITLE_LENGTH
 from ui.hma_suggestions import HMASuggestionsHub
+from utils.discord_files import text_file
 from utils.end_of_year import get_festivities_year
+from utils.nominees import NomineeArtists
 from utils.validation import admin_only, ballot_nominees_problem
+
+MAX_MESSAGE_LENGTH = 2000
 
 # Category IDs are typed in commands and stored as menu values: short, lowercase, no spaces
 CATEGORY_ID_PATTERN = re.compile(r"[a-z0-9_]{1,30}")
@@ -84,10 +89,16 @@ async def hma_nomination_export(interaction: discord.Interaction, year: int = No
     )
 
 
+def _nominee_line(nominee: str, artists: NomineeArtists) -> str:
+    """A saved nominee with the artists it counts for, so the admin can check how it was read."""
+    related = f" (related: {', '.join(artists.related)})" if artists.related else ""
+    return f"• {nominee} → {', '.join(artists.credited)}{related}"
+
+
 @discord.app_commands.command(name='hma-set-nominees', description="[Admin] Set the nominees for an award category.")
 @discord.app_commands.describe(
     category_id="The category (start typing its name or ID, e.g. 'soty')",
-    nominees="Pipe-separated list of nominees (e.g., 'IVE - HEYA | aespa - Supernova')"
+    nominees="Separated by |, with a member's group in brackets: 'IVE - HEYA | Yeji (Itzy) - River'"
 )
 @discord.app_commands.autocomplete(category_id=active_category_autocomplete)
 @admin_only
@@ -107,18 +118,21 @@ async def hma_set_nominees(interaction: discord.Interaction, category_id: str, n
         return
 
     year = get_festivities_year()
-    if not set_final_nominees(year, category_id, nominees):
+    read = read_nominees(year, category_id, nominees)
+    if not set_final_nominees(year, category_id, nominees, read.artists):
         await interaction.followup.send(
             f"❌ There is no active category called `{category_id}`. Pick one from the list as you type, "
             "or add it with `/add-hma-category`.")
         return
 
-    # Format the output for a clean visual confirmation
-    formatted_list = "\n".join([f"• {name}" for name in nominees])
-
-    await interaction.followup.send(
-        f"✅ **Saved {len(nominees)} nominees for `{category_id}` ({year})!**\n\n{formatted_list}"
-    )
+    intro = f"✅ **Saved {len(nominees)} nominees for `{category_id}` ({year})!**"
+    details = "\n".join([_nominee_line(name, read.artists[name]) for name in nominees]
+                        + ([""] + read.notes if read.notes else []))
+    if len(intro) + len(details) + 2 <= MAX_MESSAGE_LENGTH:
+        await interaction.followup.send(f"{intro}\n\n{details}")
+    else:
+        await interaction.followup.send(f"{intro}\nWho each one counts for is in the file.",
+                                        file=text_file(details, f"{year}_{category_id}_nominees.txt"))
 
 @discord.app_commands.command(name='end-of-year-hma-suggestions',
                               description="[Admin] Start the HMA category suggestions")

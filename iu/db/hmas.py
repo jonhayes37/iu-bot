@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from config import Database
 from db.connection import db_connection
+from utils.nominees import NomineeArtists
 
 # A Discord select menu holds at most 25 options, and each family is one menu on the nomination form
 MAX_CATEGORIES_PER_FAMILY = 25
@@ -46,11 +47,19 @@ class UserNomination:
 
 @dataclass(frozen=True)
 class Win:
-    """An award's winner. `artists` are those the win names; `tiebreak` is how a tie was settled, if there was one."""
+    """An award's winner. `tiebreak` is how a tie was settled, if there was one."""
     category_id: str
     winner: str
-    artists: tuple[str, ...]
     tiebreak: str | None = None
+
+
+@dataclass(frozen=True)
+class NomineeCredit:
+    """A final nominee and who it counts for."""
+    award_year: int
+    category_id: str
+    nominee: str
+    artists: NomineeArtists
 
 
 def get_user_nominations(award_year: int, user_id: int) -> dict[str, list[str]]:
@@ -165,10 +174,12 @@ def get_yearly_export_data(award_year: int) -> dict[str, dict[str, list[tuple[in
         return results
 
 
-def set_final_nominees(award_year: int, category_id: str, nominees: list[str]) -> bool:
+def set_final_nominees(award_year: int, category_id: str, nominees: list[str],
+                       artists: dict[str, NomineeArtists] | None = None) -> bool:
     """
-    Wipes any existing final nominees for the given category/year
-    and inserts the new vetted list. Returns False (changing nothing) if there is no such active category.
+    Wipes any existing final nominees for the given category/year (and who they counted for) and inserts the
+    new vetted list. `artists` is who each one counts for. Returns False (changing nothing) if there is no
+    such active category.
     """
     with db_connection(Database.HMAS) as conn:
         cursor = conn.cursor()
@@ -189,6 +200,13 @@ def set_final_nominees(award_year: int, category_id: str, nominees: list[str]) -
             INSERT INTO hma_final_nominees (category_id, award_year, nominee_name)
             VALUES (?, ?, ?)
         """, [(category_id, award_year, name) for name in nominees])
+
+        cursor.executemany("""
+            INSERT INTO hma_nominee_artists (award_year, category_id, nominee_name, artist, relation)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
+        """, [(award_year, category_id, name, artist, relation) for name, found in (artists or {}).items()
+              for relation, acts in (("credited", found.credited), ("related", found.related)) for artist in acts])
 
     return True
 
@@ -282,26 +300,28 @@ def save_hma_winners(award_year: int, wins: list[Win]) -> list[Win]:
             conn.execute("""
                 INSERT INTO hma_winners (award_year, category_id, winner_name, tiebreak) VALUES (?, ?, ?, ?)
             """, (award_year, win.category_id, win.winner, win.tiebreak))
-            conn.executemany("""
-                INSERT INTO hma_winner_artists (award_year, category_id, winner_name, artist, relation)
-                VALUES (?, ?, ?, ?, 'credited')
-            """, [(award_year, win.category_id, win.winner, artist) for artist in dict.fromkeys(win.artists)])
         return saved
 
 def get_hma_winners(award_year: int) -> list[Win]:
-    """The year's winners, by category ID. Artists are the credited ones, not related groups."""
+    """The year's winners, by category ID."""
     with db_connection(Database.HMAS) as conn:
-        artists: dict[tuple[str, str], list[str]] = {}
-        for category_id, winner, artist in conn.execute("""
-            SELECT category_id, winner_name, artist FROM hma_winner_artists
-            WHERE award_year = ? AND relation = 'credited' ORDER BY rowid
-        """, (award_year,)):
-            artists.setdefault((category_id, winner), []).append(artist)
-        return [Win(category_id, winner, tuple(artists.get((category_id, winner), ())), tiebreak)
-                for category_id, winner, tiebreak in conn.execute("""
-                    SELECT category_id, winner_name, tiebreak FROM hma_winners
-                    WHERE award_year = ? ORDER BY category_id, winner_name
-                """, (award_year,))]
+        return [Win(*row) for row in conn.execute("""
+            SELECT category_id, winner_name, tiebreak FROM hma_winners
+            WHERE award_year = ? ORDER BY category_id, winner_name
+        """, (award_year,))]
+
+def get_nominee_credits() -> list[NomineeCredit]:
+    """Who every final nominee of every year counts for, oldest first. Nominees without artists are left out."""
+    with db_connection(Database.HMAS) as conn:
+        rows = conn.execute("""
+            SELECT award_year, category_id, nominee_name, artist, relation FROM hma_nominee_artists
+            ORDER BY award_year, category_id, nominee_name, rowid
+        """).fetchall()
+    found: dict[tuple[int, str, str], dict[str, list[str]]] = {}
+    for *nominee, artist, relation in rows:
+        found.setdefault(tuple(nominee), {"credited": [], "related": []})[relation].append(artist)
+    return [NomineeCredit(*nominee, NomineeArtists(tuple(artists["credited"]), tuple(artists["related"])))
+            for nominee, artists in found.items()]
 
 def count_hma_voters(award_year: int) -> int:
     """How many people cast at least one ballot for the year, in a category still in the awards."""

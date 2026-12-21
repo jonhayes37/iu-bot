@@ -41,19 +41,6 @@ def split_song(line: str) -> tuple[str | None, str]:
     return without_guests(artist), without_guests(title)
 
 
-def credited_artists(winner: str, is_sub_unit: bool = False) -> list[str]:
-    """
-    Who an award-winning nominee names: ["Yena", "Bibi"] for "Yena ft. Bibi - Smiley", ["Yeji"] for
-    "Yeji (Itzy) - River". A sub-unit is one act, written "Irene & Seulgi (Red Velvet)" or
-    "Red Velvet - Irene & Seulgi".
-    """
-    act, _, rest = winner.partition(" - ")
-    if is_sub_unit:
-        return [_NOTE.sub("", rest or act).strip()]
-    names = re.split(r"\s+(?:ft|feat)\.?\s+|\s+&\s+|,\s+", act, flags=re.IGNORECASE)
-    return [_NOTE.sub("", name).strip() or name for name in names]
-
-
 def without_guests(name: str) -> str:
     """The name without a "feat." credit (unless that's all there is)."""
     return _FEATURING.sub("", name).strip() or name
