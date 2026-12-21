@@ -53,7 +53,7 @@ so the channel stays tidy.
 
 | Command | Who | Description |
 | --- | --- | --- |
-| `/register-role role category [aliases]` | Admin | Adds a role to the list (aliases are comma-separated, and each must not already belong to another role) and refreshes `#roles` |
+| `/register-role role category [aliases]` | Admin | Adds a role to the list under a category (those already in `#roles` are suggested as you type, or type a new one to create it; aliases are comma-separated, and each must not already belong to another role) and refreshes `#roles` |
 | `/sync-roles` | Admin | Rebuilds the role list in `#roles` |
 
 ## Hearts and the Merch Booth

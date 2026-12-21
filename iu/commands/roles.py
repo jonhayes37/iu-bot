@@ -11,24 +11,51 @@ from utils.validation import admin_only
 
 logger = logging.getLogger('iu-bot')
 
+# The longest value a suggestion can carry, so a longer category couldn't be suggested
+MAX_CATEGORY_LENGTH = 100
+
+
+def _listed_categories() -> list[str]:
+    """The categories shown in #roles (those with at least one role), in the order they're shown."""
+    return sorted(get_all_roles_grouped(), key=str.casefold)
+
+
+def _as_listed(category: str) -> str:
+    """The category as #roles already spells it (ignoring case and spaces at either end), or as typed if it's new."""
+    category = category.strip()
+    listed = _listed_categories()
+    if category in listed:
+        return category
+    return next((name for name in listed if name.casefold() == category.casefold()), category)
+
+
+async def role_category_autocomplete(_: discord.Interaction, current: str):
+    """Suggests the categories in #roles whose name contains what the admin has typed."""
+    typed = current.strip().casefold()
+    matches = [name for name in _listed_categories() if typed in name.casefold()]
+    return [discord.app_commands.Choice(name=name, value=name) for name in matches[:25]]
+
+
 @discord.app_commands.command(name='register-role',
                               description="[Admin] Add a new assignable role to the #roles channel.")
 @discord.app_commands.describe(
     role="The server role members will be able to give themselves",
-    category="The heading it is listed under in #roles (created if new)",
+    category="The heading it's listed under in #roles: pick one, or type a new one to create it",
     aliases="Optional: other names members can type for it, separated by commas"
 )
+@discord.app_commands.autocomplete(category=role_category_autocomplete)
 @admin_only
 async def register_role(
     interaction: discord.Interaction,
     role: discord.Role,
-    category: str,
+    category: discord.app_commands.Range[str, 1, MAX_CATEGORY_LENGTH],
     aliases: str = ""  # Making it optional in the Discord UI
 ):
     """Parses input, updates the database, and syncs the #roles channel UI."""
     # Defer the response since syncing the channel might take a second
     await interaction.response.defer(ephemeral=True)
 
+    category = _as_listed(category)
     alias_list = [a.strip() for a in aliases.split(',')] if aliases else []
     clashes = register_new_role(role.id, role.name, category, alias_list)
     if clashes:

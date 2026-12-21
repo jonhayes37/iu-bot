@@ -5,9 +5,11 @@ from unittest import mock
 import discord
 import pytest
 
-from commands.roles import _build_display_chunks, register_role, sync_roles
+from commands.roles import _build_display_chunks, register_role, role_category_autocomplete, sync_roles
 from config import Channel, Database
-from db.roles import get_display_message_ids, get_role_id, register_new_role, replace_display_message_ids
+from db.roles import (
+    get_all_roles_grouped, get_display_message_ids, get_role_id, register_new_role, replace_display_message_ids
+)
 
 NOT_FOUND = discord.NotFound(mock.Mock(status=404, reason="Not Found"), "Unknown Message")
 
@@ -69,6 +71,62 @@ async def test_without_a_roles_channel_the_role_is_still_registered(make_interac
 
     assert get_role_id("rookies") == 200
     assert "couldn't find the `#roles` channel" in interaction.sent[-1].content
+
+
+class TestRoleCategory:
+    """/register-role suggests the categories already in #roles, and still takes a new one."""
+
+    def test_the_category_is_suggested_as_you_type_rather_than_a_fixed_list(self):
+        [category] = [option for option in register_role.parameters if option.name == "category"]
+
+        assert category.autocomplete and not category.choices
+        assert category.max_value == 100
+
+    async def test_every_category_is_suggested_before_anything_is_typed(self, admin_interaction):
+        register_new_role(1, "Trivia", "events", [])
+        register_new_role(2, "Girl Groups", "Music", [])
+        register_new_role(3, "Boy Groups", "Music", [])
+        register_new_role(4, "Toronto", "Cities", [])
+
+        choices = await role_category_autocomplete(admin_interaction, "")
+
+        assert [(c.name, c.value) for c in choices] == [
+            ("Cities", "Cities"), ("events", "events"), ("Music", "Music")]
+
+    async def test_typing_narrows_them_ignoring_case(self, admin_interaction):
+        register_new_role(1, "Trivia", "Events", [])
+        register_new_role(2, "Girl Groups", "Music", [])
+
+        assert [c.value for c in await role_category_autocomplete(admin_interaction, "USI")] == ["Music"]
+        assert await role_category_autocomplete(admin_interaction, "zzz") == []
+
+    async def test_no_more_than_discords_limit_are_suggested(self, admin_interaction):
+        for i in range(30):
+            register_new_role(i + 1, f"R{i}", f"Category {i:02}", [])
+
+        assert len(await role_category_autocomplete(admin_interaction, "")) == 25
+
+    async def test_a_category_left_without_roles_is_not_suggested(self, admin_interaction):
+        register_new_role(1, "Girl Groups", "Musc", [])
+        register_new_role(1, "Girl Groups", "Music", [])
+
+        assert [c.value for c in await role_category_autocomplete(admin_interaction, "")] == ["Music"]
+
+    @pytest.mark.parametrize("typed, stored", [
+        ("Music", "Music"),
+        (" mUSIC ", "Music"),       # typed out instead of picked: no second "Music" heading
+        ("Events", "Events"),       # new
+    ])
+    async def test_an_existing_category_is_reused_and_a_new_one_created(self, make_interaction, make_guild,
+                                                                        typed, stored):
+        register_new_role(100, "Girl Groups", "Music", [])
+        interaction = make_interaction(administrator=True, guild=make_guild(channels=(Channel.ROLES,)))
+
+        await register_role.callback(interaction, _discord_role(), typed, "")
+
+        assert "Rookies" in get_all_roles_grouped()[stored]
+        assert set(get_all_roles_grouped()) == {"Music", stored}
+        assert f"under **{stored}**" in interaction.sent[-1].content
 
 
 class TestSyncRoles:
