@@ -9,8 +9,8 @@ from stats.hma_all_time import Acts, AllTime, main, ranked
 
 def _section(text: str, title: str) -> list[str]:
     """The lines under a heading that starts with `title`."""
-    blocks = [block.splitlines() for block in text.split("\n\n")]
-    return next(block[1:] for block in blocks if block[0].startswith(f"**{title}"))
+    sections = [section.splitlines() for section in text.split("\n\n**")]
+    return next(lines[1:] for lines in sections if lines[0].lstrip("*").startswith(title))
 
 
 class TestActs:
@@ -81,15 +81,79 @@ def _report(snapshot):
     ("Most Different Awards Won", ["1 - Itzy", "1 - IVE", "1 - JYP"]),
     ("Most Nominations in One Year", ["3 - XG (2022)"]),
     ("Most Consecutive Years With a Win", ["3 - IVE (2020-2022)"]),
-    ("Most Consecutive Years With a Nomination", ["3 - IVE (2020-2022)", "3 - XG (2020-2022)"]),
     ("Most 2nd Place Finishes", ["4 - XG"]),
-    ("Closest Wins, tied on points", ["2022 Best Dance Cover: Yeji (Itzy) - River over XG - B (5 points each)",
-                                      "2 more awards were won by a single point"]),
+    ("Closest Wins, Tied on Points", ["__Tied on points__",
+                                      "2022 Best Dance Cover: Yeji (Itzy) - River over XG - B "
+                                      "(tied on points, 1sts, 2nds and 3rds)",
+                                      "", "2 more awards were won by a single point"]),
     ("Largest Winning Margins", ["1 point - IVE - A, 2021 Song of the Year (8 to 7)"]),
     ("Highest Share of Ballots Without Winning", ["100.0% - XG - B, 2021 Song of the Year (3 of 3)"]),
 ])
 def test_each_list(report, title, lines):
     assert _section(report, title)[:len(lines)] == lines
+
+
+class TestTies:
+    """The closest wins: how far each tie on points went before something settled it."""
+
+    A, B, C, D = "A - a", "B - b", "C - c", "D - d"
+
+    def _ties(self, snapshot, ballots, winners=("A - a",), tiebreak=None):
+        snapshot.award(2022, "soty", [self.A, self.B, self.C, self.D], winners=winners, tiebreak=tiebreak,
+                       ballots=ballots)
+        return _section(AllTime(load_awards(snapshot.folder)).text(), "Closest Wins")
+
+    def test_decided_by_1sts(self, snapshot):
+        # 6 points each: two 1sts against three 2nds
+        lines = self._ties(snapshot, [(self.A, self.B, None), (self.A, self.B, None), (self.C, self.B, None)])
+
+        assert lines[:2] == ["__Tied on points: decided by 1sts__",
+                             "2022 Song of the Year: A - a over B - b (2 to 0)"]
+
+    def test_decided_by_2nds(self, snapshot):
+        # 5 points each with one 1st: a 2nd against two 3rds
+        lines = self._ties(snapshot, [(self.A, self.C, self.B), (self.B, self.A, None), (self.D, self.C, self.B)])
+
+        assert lines[:2] == ["__Tied on points and 1sts: decided by 2nds__",
+                             "2022 Song of the Year: A - a over B - b (1 to 0)"]
+
+    @pytest.mark.parametrize("note, heading", [
+        ("Shared: still tied after the tiebreaker",
+         "__Tied on points, 1sts, 2nds, 3rds and a tiebreak vote: award shared__"),
+        ("Shared: tied on every count", "__Tied on points, 1sts, 2nds and 3rds: award shared__"),
+    ])
+    def test_a_shared_award(self, snapshot, note, heading):
+        lines = self._ties(snapshot, [(self.A, self.B, self.C), (self.B, self.A, self.C)],
+                           winners=[self.A, self.B], tiebreak=note)
+
+        assert lines == [heading, "2022 Song of the Year: A - a / B - b", "",
+                         "0 more awards were won by a single point"]
+
+    @pytest.mark.parametrize("note", ["Tiebreak vote", "Tiebreaker"])
+    def test_a_tiebreak_vote_says_how_far_the_ballots_were_level(self, snapshot, note):
+        # All four have 3 points: C from a 2nd and a 3rd, the others from a 1st
+        lines = self._ties(snapshot, [(self.A, None, None), (self.B, self.C, None), (self.D, None, self.C)],
+                           winners=[self.C], tiebreak=note)
+
+        assert lines[:2] == ["__Decided by a tiebreak vote__",
+                             "2022 Song of the Year: C - c over A - a / B - b / D - d (4-way tie on points)"]
+
+    def test_a_vote_the_ballots_would_have_settled_the_same_way_is_still_a_vote(self, snapshot):
+        lines = self._ties(snapshot, [(self.A, self.B, None), (self.A, self.B, None), (self.C, self.B, None)],
+                           tiebreak="Tiebreak vote")
+
+        assert lines[1] == "2022 Song of the Year: A - a over B - b (tied on points)"
+
+    def test_the_furthest_ties_come_first(self, snapshot):
+        snapshot.award(2021, "soty", [self.A, self.B, self.C], winners=[self.A], ballots=[
+            (self.A, self.B, None), (self.A, self.B, None), (self.C, self.B, None)])
+        lines = self._ties(snapshot, [(self.A, self.B, None), (self.B, self.A, None)], tiebreak="Tiebreak vote")
+
+        assert [line for line in lines if line.startswith("__")] == [
+            "__Decided by a tiebreak vote__", "__Tied on points: decided by 1sts__"]
+
+    def test_no_ties(self, snapshot):
+        assert self._ties(snapshot, [(self.A, self.B, None)]) == ["None", "1 more award was won by a single point"]
 
 
 def test_a_streak_is_broken_by_a_year_without(snapshot):

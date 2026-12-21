@@ -26,6 +26,19 @@ DEFAULT_PLACES = 5
 # A list may run past its places for a tie, but not further than this
 MOST_LINES = 10
 
+# How a tie on points was settled, from the furthest it went to the least. These head the closest wins.
+PLACE_NAMES = ("1sts", "2nds", "3rds")
+SHARED_AFTER_VOTE = "Tied on points, 1sts, 2nds, 3rds and a tiebreak vote: award shared"
+SHARED = "Tied on points, 1sts, 2nds and 3rds: award shared"
+VOTE = "Decided by a tiebreak vote"
+OFF_BALLOT = "Tied on points"
+DECIDED_BY = ("Tied on points: decided by 1sts", "Tied on points and 1sts: decided by 2nds",
+              "Tied on points, 1sts and 2nds: decided by 3rds")
+TIES = (SHARED_AFTER_VOTE, SHARED, VOTE, OFF_BALLOT, *reversed(DECIDED_BY))
+# How hma_winners.tiebreak records those the ballots didn't settle ("Tiebreaker" is what /end-of-year-close saves)
+STILL_TIED = "Shared: still tied after the tiebreaker"
+VOTE_NOTES = ("Tiebreak vote", "Tiebreaker")
+
 
 class Acts:
     """Who a nominee counts for in the rankings."""
@@ -166,26 +179,22 @@ class AllTime:
         self._counted("Most Different Awards Won", {act: len(won) for act, won in self.awards_won.items()})
         for what, by_year in (("Win", self.wins_by_year), ("Nomination", self.nominations_by_year)):
             self._counted(f"Most {what}s in One Year", {f"{act} ({year})": n for (act, year), n in by_year.items()})
-        for what, by_year in (("Win", self.wins_by_year), ("Nomination", self.nominations_by_year)):
-            years = defaultdict(list)
-            for act, year in by_year:
-                years[act].append(year)
-            streaks = {act: _longest_streak(found) for act, found in years.items()}
-            self._counted(f"Most Consecutive Years With a {what}",
-                          {f"{act} ({first}-{last})": length for act, (length, first, last) in streaks.items()
-                           if length > 1})
+        years = defaultdict(list)
+        for act, year in self.wins_by_year:
+            years[act].append(year)
+        streaks = {act: _longest_streak(found) for act, found in years.items()}
+        self._counted("Most Consecutive Years With a Win",
+                      {f"{act} ({first}-{last})": length for act, (length, first, last) in streaks.items()
+                       if length > 1})
 
     def _races(self):
         """The stats that need ballots."""
         self._counted("Most 2nd Place Finishes", self.second_places)
 
         margins = [(award, _margin(award)) for award in self.awards if award.ballots and _second_places(award)]
-        tied = [f"{award.year} {award.name}: {_names(award.winners)} over {_names(_level_with_winner(award))} "
-                f"({award.winners[0].points} points each)" for award, margin in margins if margin == 0]
-        by_one = sum(margin == 1 for _, margin in margins)
-        self._section("Closest Wins, tied on points",
-                      (tied or ["None"]) + [f"{by_one} more {'award was' if by_one == 1 else 'awards were'} "
-                                            "won by a single point"])
+        by_one = sum(margin == 1 and len(award.winners) == 1 for award, margin in margins)
+        self._section("Closest Wins, Tied on Points", _tie_lines(self.awards) + [
+            f"{by_one} more {'award was' if by_one == 1 else 'awards were'} won by a single point"])
         self._section("Largest Winning Margins", ranked(
             ((margin, f"{_names(award.winners)}, {award.year} {award.name} "
               f"({award.winners[0].points} to {award.winners[0].points - margin})") for award, margin in margins),
@@ -195,7 +204,7 @@ class AllTime:
 
 
 def _names(nominees: list[Nominee]) -> str:
-    return " & ".join(nominee.name for nominee in nominees)
+    return " / ".join(nominee.name for nominee in nominees)
 
 
 def _second_places(award: Award) -> list[Nominee]:
@@ -210,9 +219,47 @@ def _margin(award: Award) -> int:
     return min(winner.points for winner in award.winners) - _second_places(award)[0].points
 
 
-def _level_with_winner(award: Award) -> list[Nominee]:
-    """Everyone who had as many points as the winner."""
-    return [nominee for nominee in award.nominees if not nominee.won and nominee.points == award.winners[0].points]
+def _tie_lines(awards: Iterable[Award]) -> list[str]:
+    """Every award that was tied on points, under a heading for how far the tie went, the furthest first."""
+    groups: dict[str, list[str]] = {heading: [] for heading in TIES}
+    for award in awards:
+        level = [nominee for nominee in award.nominees if nominee.points == award.winners[0].points]
+        if award.ballots and len(level) > 1:
+            heading, line = _describe_tie(award, level)
+            groups[heading].append(f"{award.year} {award.name}: {line}")
+    lines = []
+    for heading, ties in groups.items():
+        if ties:
+            lines += [f"__{heading}__", *ties, ""]
+    return lines or ["None"]
+
+
+def _describe_tie(award: Award, level: list[Nominee]) -> tuple[str, str]:
+    """(its heading in TIES, who won over whom and by what) for an award whose `level` nominees tied on points."""
+    note = award.tiebreak or ""
+    if len(award.winners) > 1:
+        return SHARED_AFTER_VOTE if note == STILL_TIED else SHARED, _names(award.winners)
+
+    winner = award.winners[0]
+    rivals = [nominee for nominee in level if not nominee.won]
+    line = f"{winner.name} over {_names(rivals)}"
+    closest = max(rivals, key=lambda nominee: nominee.places)
+    if note not in VOTE_NOTES and winner.places > closest.places:
+        place = next(i for i, (won, lost) in enumerate(zip(winner.places, closest.places)) if won != lost)
+        return DECIDED_BY[place], f"{line} ({winner.places[place]} to {closest.places[place]})"
+
+    # The ballots didn't pick this winner, so say what everyone in the tie was level on
+    same = ["points"]
+    for name, counts in zip(PLACE_NAMES, zip(*(nominee.places for nominee in level))):
+        if len(set(counts)) > 1:
+            break
+        same.append(name)
+    size = f"{len(level)}-way tie" if len(level) > 2 else "tied"
+    return VOTE if note in VOTE_NOTES else OFF_BALLOT, f"{line} ({size} on {_listed(same)})"
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
 def main(argv: list[str] | None = None) -> int:

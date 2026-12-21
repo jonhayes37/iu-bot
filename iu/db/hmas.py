@@ -54,6 +54,19 @@ class Win:
 
 
 @dataclass(frozen=True)
+class PastWin:
+    """A recorded win with its award's details. Awards that have since been removed are included."""
+    year: int
+    category_id: str
+    award: str
+    family: str
+    family_order: int               # Daesang, Bonsang, Fun
+    winner: str
+    tiebreak: str | None
+    artists: NomineeArtists
+
+
+@dataclass(frozen=True)
 class NomineeCredit:
     """A final nominee and who it counts for."""
     award_year: int
@@ -309,6 +322,20 @@ def get_hma_winners(award_year: int) -> list[Win]:
             SELECT category_id, winner_name, tiebreak FROM hma_winners
             WHERE award_year = ? ORDER BY category_id, winner_name
         """, (award_year,))]
+
+def get_past_wins() -> list[PastWin]:
+    """Every recorded win of every year, newest first. A shared award has a row per winner."""
+    with db_connection(Database.HMAS) as conn:
+        rows = conn.execute("""
+            SELECT w.award_year, w.category_id, c.name, f.display_name, f.rowid, w.winner_name, w.tiebreak
+            FROM hma_winners w
+            JOIN hma_categories c ON c.category_id = w.category_id
+            JOIN hma_families f ON f.family_id = c.family_id
+            ORDER BY w.award_year DESC, f.rowid, c.name, w.winner_name
+        """).fetchall()
+    artists = {(credit.award_year, credit.category_id, credit.nominee): credit.artists
+               for credit in get_nominee_credits()}
+    return [PastWin(*row, artists.get((row[0], row[1], row[5]), NomineeArtists(()))) for row in rows]
 
 def get_nominee_credits() -> list[NomineeCredit]:
     """Who every final nominee of every year counts for, oldest first. Nominees without artists are left out."""

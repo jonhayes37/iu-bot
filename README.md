@@ -301,6 +301,25 @@ top of the file for a tiebreaker.
 | `/end-of-year-close` | Admin | Closes the year's festivities (run it before January 1), greys out the buttons on its suggestions, nominations and voting posts, and saves the HMA winners and new Hall of Famers, asking you about full ties |
 | `/end-of-year-results [year]` | Admin | Exports the top 5 in the Hall of Fame and every HMA category and the number of HMA voters, with tiebreaks applied and full ties for 1st flagged |
 
+### Looking back at past HMAs
+
+Anyone can look up past results, and the replies are posted for everyone to see. Awards, artists and years are
+suggested as you type, and retired awards are included. A year appears once `/end-of-year-close` has saved its winners, so
+nothing shows while voting is open. How people voted is never shown.
+
+A win counts for the artists the nominee names and for the group in its brackets, so `Gaeul (IVE) - Odd` is a win for
+both Gaeul and IVE. The 2020 ballots weren't kept, so that year shows nominees without points.
+
+| Command | Who | Description |
+| --- | --- | --- |
+| `/hma-results award [year]` | Everyone | Every nominee for one award in one year with their points, winner first, and how a tie on points was decided |
+| `/hma-winners [year]` | Everyone | The winner of every award in one year |
+| `/hma-award-history award` | Everyone | Who won one award each year |
+| `/hma-artist artist` | Everyone | Everything an artist has won, by year, with totals and their best year |
+| `/hma-artist-year artist [year]` | Everyone | What an artist won in one year |
+
+Without a `year`, each one shows the latest.
+
 ## Secret polls
 
 A vote whose result only the admin who started it sees, for things like a tiebreaker revealed later
