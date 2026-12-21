@@ -83,19 +83,13 @@ async def close_list_event(
         await interaction.followup.send("Failed to close event in the database.", ephemeral=True)
         return
 
-    # The announcement may have been posted in a different channel than the one this
-    # command is being run from -- newer events store "channel_id:message_id" so we can
-    # fetch from the right place. Older events only stored a bare message_id, so fall
-    # back to searching the current channel for those.
-    channel = interaction.channel
-    message_id = stored_message_id
-    if ":" in stored_message_id:
-        channel_id_str, message_id = stored_message_id.split(":", 1)
-        try:
-            channel = interaction.guild.get_channel(int(channel_id_str)) or \
-                await interaction.guild.fetch_channel(int(channel_id_str))
-        except (discord.NotFound, discord.Forbidden):
-            channel = None
+    # Stored as "channel_id:message_id", since this may be run from a different channel than the announcement's
+    channel_id, message_id = stored_message_id.split(":", 1)
+    try:
+        channel = interaction.guild.get_channel(int(channel_id)) or \
+            await interaction.guild.fetch_channel(int(channel_id))
+    except (discord.NotFound, discord.Forbidden):
+        channel = None
 
     if not channel:
         await interaction.followup.send(

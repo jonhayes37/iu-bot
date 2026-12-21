@@ -1,14 +1,18 @@
 """Copying the bot's databases. Nothing here contacts a server."""
 
 import contextlib
+import io
 import sqlite3
 import subprocess
 import sys
+import tarfile
 
 import pytest
 
 from stats import snapshot
-from stats.snapshot import DATABASES, REMOTE_PROGRAM, SnapshotError, fetch, main, save
+from stats.snapshot import REMOTE_PROGRAM, SnapshotError, fetch, main, save
+
+DATABASES = ("hall_of_fame.db", "hmas.db", "top_songs.db")
 
 
 @pytest.fixture(name="live")
@@ -17,11 +21,15 @@ def _live(tmp_path):
     folder = tmp_path / "live"
     folder.mkdir()
     for name in DATABASES:
-        with contextlib.closing(sqlite3.connect(folder / name)) as db:
-            db.execute("CREATE TABLE t (value TEXT)")
-            db.execute("INSERT INTO t VALUES (?)", (name,))
-            db.commit()
+        _create(folder / name, name)
     return folder
+
+
+def _create(path, value):
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE t (value TEXT)")
+        db.execute("INSERT INTO t VALUES (?)", (value,))
+        db.commit()
 
 
 def _archive(live) -> bytes:
@@ -43,6 +51,44 @@ def test_every_database_is_copied_and_the_originals_are_untouched(live, tmp_path
     assert [_value(tmp_path / "copy" / name) for name in DATABASES] == list(DATABASES)
     assert {name: (live / name).read_bytes() for name in DATABASES} == before
     assert sorted(path.name for path in (tmp_path / "copy").iterdir()) == sorted(DATABASES)
+
+
+def test_other_files_in_the_folder_are_left_out(live, tmp_path):
+    (live / "token.json").write_text("secret")
+    (live / "hmas.db.before-nominee-artists").write_bytes(b"old copy")
+
+    assert save(_archive(live), tmp_path / "copy") == list(DATABASES)
+
+
+def test_a_database_kept_somewhere_else_is_found_from_the_settings(live, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    _create(elsewhere / "hmas.db", "the one in use")
+    _create(elsewhere / "extra copy.2.db", "extra")
+    monkeypatch.setenv("DB_PATH_HMAS", str(elsewhere / "hmas.db"))
+    monkeypatch.setenv("DB_PATH_EXTRA", str(elsewhere / "extra copy.2.db"))
+
+    save(_archive(live), tmp_path / "copy")
+
+    assert _value(tmp_path / "copy" / "hmas.db") == "the one in use"
+    assert _value(tmp_path / "copy" / "extra copy.2.db") == "extra"
+
+
+def test_a_container_without_databases_is_reported(tmp_path):
+    with pytest.raises(SnapshotError, match="no databases"):
+        save(_archive(tmp_path / "nothing"), tmp_path / "copy")
+
+
+@pytest.mark.parametrize("name", ["../outside.db", "/tmp/outside.db", "notes.txt"])
+def test_only_plainly_named_databases_are_written(tmp_path, name):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        archive.addfile(tarfile.TarInfo(name))
+
+    with pytest.raises(SnapshotError, match="isn't a database"):
+        save(buffer.getvalue(), tmp_path / "copy")
+
+    assert not list((tmp_path / "copy").iterdir())
 
 
 def test_the_program_only_opens_databases_read_only():
@@ -108,4 +154,4 @@ class TestFetch:
 
         assert main(["root@nas", "IUBot"]) == 0
 
-        assert "Copied hmas.db, top_songs.db, hall_of_fame.db" in capsys.readouterr().out
+        assert "Copied hall_of_fame.db, hmas.db, top_songs.db" in capsys.readouterr().out

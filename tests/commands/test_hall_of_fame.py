@@ -86,7 +86,6 @@ INDUCTION_COMMANDS = [
 ]
 
 
-@pytest.mark.usefixtures("no_inductees")
 @pytest.mark.parametrize("induction", INDUCTION_COMMANDS)
 class TestInductionCommands:
     """/add-hall-of-famer and /add-lifetime-achiever record a name for the current calendar year."""
@@ -123,10 +122,3 @@ class TestInductionCommands:
 
         assert admin_interaction.sent[0].content == "❌ The name can't be blank."
         assert induction.recorded() == []
-
-
-async def test_a_seeded_hall_of_famer_is_already_in(admin_interaction):
-    await add_hall_of_famer.callback(admin_interaction, "girls' generation")
-
-    assert admin_interaction.sent[0].content == (
-        "ℹ️ **Girls' Generation** is already in the Hall of Fame (since 2020), so nothing changed.")

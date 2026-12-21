@@ -84,7 +84,6 @@ CREATE TABLE IF NOT EXISTS hma_final_nominees (
 );
 
 -- The ballot form asks for all three choices, but the Google Forms used up to 2023 allowed fewer (NULL).
--- Keep in step with BALLOT_TABLES in db/initialize.py.
 CREATE TABLE IF NOT EXISTS hma_votes (
     user_id INTEGER NOT NULL,
     award_year INTEGER NOT NULL,

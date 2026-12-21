@@ -38,7 +38,7 @@ def test_ballots_for_an_award_that_is_left_out_are_ignored(snapshot):
 
 
 def test_no_snapshot(tmp_path):
-    with pytest.raises(SnapshotMissingError, match="Run `make stats-snapshot` first"):
+    with pytest.raises(SnapshotMissingError, match="Run `make db-snapshot` first"):
         load_awards(tmp_path)
 
 

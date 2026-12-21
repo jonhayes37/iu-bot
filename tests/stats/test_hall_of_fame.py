@@ -2,8 +2,9 @@
 
 import pytest
 
+from stats.common.database import load_inductees
 from stats.hall_of_fame import (
-    HallOfFameFileError, Nominee, Tally, build_report, load_inductees, main, parse_nominations
+    HallOfFameFileError, Nominee, Tally, build_report, inductees_by_key, main, parse_nominations
 )
 
 EXPORT = """
@@ -57,15 +58,13 @@ def test_flags_names_inside_each_other_and_lookalikes():
     assert not any("IU" in pair for pair in tally.near_matches())
 
 
-def test_the_bot_schema_gives_the_inductees():
-    inductees = load_inductees()
+def test_the_snapshot_gives_the_inductees(snapshot):
+    snapshot.induct("hall_of_famers", "Bigbang", 2021)
+    snapshot.induct("hall_of_famers", "IU", 2022)
+    snapshot.induct("lifetime_achievers", "IU", 2020)
 
-    assert inductees["bigbang"] == "Hall of Fame 2021"
-    assert inductees["iu"] == "Hall of Fame 2022, Lifetime Achievement 2020"
-
-
-def test_no_schema_means_no_inductees(tmp_path):
-    assert not load_inductees(tmp_path / "missing.sql")
+    assert inductees_by_key(load_inductees(snapshot.folder)) == {
+        "bigbang": "Hall of Fame 2021", "iu": "Hall of Fame 2022, Lifetime Achievement 2020"}
 
 
 def test_the_report_lists_singles_apart_and_flags_inductees(list_file):
@@ -80,16 +79,25 @@ def test_the_report_lists_singles_apart_and_flags_inductees(list_file):
     assert "  - Beast/Highlight  <>  Highlight" in text
 
 
-def test_main_saves_the_report(list_file, tmp_path, capsys):
+def test_main_saves_the_report_and_flags_who_the_snapshot_says_is_in(list_file, tmp_path, snapshot, capsys):
     path = list_file(EXPORT, name="hall_of_fame_2026.txt")
+    snapshot.induct("hall_of_famers", "Wonder Girls", 2026)
 
-    assert main([str(path), "--out-dir", str(tmp_path / "out")]) == 0
+    assert main([str(path), "--out-dir", str(tmp_path / "out"), "--snapshot", str(snapshot.folder)]) == 0
 
     assert (tmp_path / "out" / "hall_of_fame_2026_tally.txt").exists()
-    assert "Nominated by 2+ members (4)" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "Nominated by 2+ members (4)" in printed
+    assert "  - Wonder Girls (Hall of Fame 2026)" in printed
 
 
-def test_main_reports_a_bad_file(list_file, tmp_path, capsys):
-    assert main([str(list_file("EXO\n")), "--out-dir", str(tmp_path)]) == 1
+def test_main_reports_a_bad_file(list_file, tmp_path, snapshot, capsys):
+    assert main([str(list_file("EXO\n")), "--out-dir", str(tmp_path), "--snapshot", str(snapshot.folder)]) == 1
 
     assert "before any '--- member ---' header" in capsys.readouterr().err
+
+
+def test_main_says_how_to_get_a_missing_snapshot(list_file, tmp_path, capsys):
+    assert main([str(list_file(EXPORT)), "--out-dir", str(tmp_path), "--snapshot", str(tmp_path / "none")]) == 1
+
+    assert "Run `make db-snapshot` first" in capsys.readouterr().err

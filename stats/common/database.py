@@ -1,5 +1,5 @@
 """
-Reads the snapshot of the bot's databases (`make stats-snapshot`). The only place in stats/ with SQL.
+Reads the snapshot of the bot's databases (`make db-snapshot`). The only place in stats/ with SQL.
 
 The snapshot is opened read-only. What the reports get is plain data, with the quirks dealt with here:
 - 2020's ballots were anonymous and weren't kept, so its awards have no ballots.
@@ -63,9 +63,19 @@ class Award:
 def open_snapshot(name: str, folder: Path = SNAPSHOT_DIR) -> Iterator[sqlite3.Connection]:
     path = folder / name
     if not path.is_file():
-        raise SnapshotMissingError(f"{path} doesn't exist. Run `make stats-snapshot` first.")
+        raise SnapshotMissingError(f"{path} doesn't exist. Run `make db-snapshot` first.")
     with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
         yield conn
+
+
+def load_inductees(folder: Path = SNAPSHOT_DIR) -> list[tuple[str, str]]:
+    """Everyone inducted and as what, e.g. ("BTS", "Hall of Fame 2020"). Someone in both lists is there twice."""
+    with open_snapshot("hall_of_fame.db", folder) as conn:
+        return conn.execute("""
+            SELECT name, 'Hall of Fame ' || year_inducted FROM hall_of_famers
+            UNION ALL
+            SELECT name, 'Lifetime Achievement ' || year_inducted FROM lifetime_achievers
+        """).fetchall()
 
 
 def load_awards(folder: Path = SNAPSHOT_DIR) -> list[Award]:
@@ -74,7 +84,7 @@ def load_awards(folder: Path = SNAPSHOT_DIR) -> list[Award]:
         tables = {name for name, in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if "hma_nominee_artists" not in tables:
             raise SnapshotMissingError("The snapshot is from before hma_nominee_artists existed. "
-                                       "Run `make stats-snapshot` for a new one.")
+                                       "Run `make db-snapshot` for a new one.")
         categories = {category_id: (name, family) for category_id, name, family in conn.execute(
             "SELECT category_id, name, family_id FROM hma_categories")}
         artists: dict[tuple, dict[str, list[str]]] = defaultdict(lambda: {"credited": [], "related": []})

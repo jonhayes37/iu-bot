@@ -1,5 +1,5 @@
 # docker login -u jonhayes37
-.PHONY: upgrade-deps upgrade-deps-dry-run ensure-docker build-push stats-snapshot
+.PHONY: upgrade-deps upgrade-deps-dry-run ensure-docker build-push db-snapshot
 
 IMAGE := jonhayes37/iu-bot
 # Every push is also tagged with the commit, so a bad release can be rolled back to a known tag.
@@ -28,7 +28,7 @@ build-push: ensure-docker
 -include stats/data/nas.mk
 CONTAINER ?= IUBot
 
-# Copies the databases the stats use to stats/data/db/. Read-only: see stats/snapshot.py.
-stats-snapshot:
+# Copies every database to stats/data/db/, for the stats and for checking their state. Read-only: see stats/snapshot.py.
+db-snapshot:
 	@test -n "$(NAS)" || { echo "Set NAS first, e.g. echo 'NAS := root@192.168.0.10' > stats/data/nas.mk"; exit 1; }
 	uv run python -m stats.snapshot $(NAS) $(CONTAINER)

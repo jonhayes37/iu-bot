@@ -19,7 +19,7 @@ example `/mnt/user/appdata/iu-bot`).
 | `releases.db` | Links posted in `#new-releases` and the yearly playlists | `new_releases`, `youtube_playlists` |
 | `roles.db` | The self-assign roles, their aliases and the `#roles` messages | `role_categories`, `assignable_roles`, `role_aliases`, `display_messages` |
 | `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics) | `eoy_top_songs`, `eoy_list_songs` |
-| `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards, seeded from the schema) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
+| `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
 | `hmas.db` | HallyU Music Awards categories (retired ones too, inactive), nominations, finalists, votes, winners and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_winners`, `hma_nominee_artists`, `hma_category_suggestions` |
 | `biases.db` | Members' bias cards | `ultimate_biases`, `artist_biases` |
 | `bot.db` | The saved status message, which dates of scheduled events have had their reminder thread, the end of year posts with buttons and which years are closed, and secret polls with their options and votes | `statuses`, `notified_events`, `end_of_year_posts`, `end_of_year_closed`, `secret_polls`, `secret_poll_options`, `secret_poll_votes` |
@@ -244,11 +244,17 @@ exists, so a change to a live database needs a migration that runs at startup:
 - **A new column:** add it to the schema file for new installs, and add an entry to
   `COLUMN_MIGRATIONS` in `iu/db/initialize.py` so existing databases get it.
 - **Anything else** (removing or changing a constraint, changing a column's type): SQLite can't do
-  this in place. Rebuild the table inside one transaction, and only when needed. See
-  `_allow_several_releases_per_message` in `iu/db/initialize.py` for the pattern: it detects the
-  old shape, saves a copy of the database first, rebuilds, and does nothing afterwards.
+  this in place. Rebuild the table at startup, only when it has the old shape: save a copy of the database, then
+  in one transaction rename the table, create the new one, copy **every** row across, check the counts match and
+  drop the old table. `_allow_partial_ballots` is an example, kept in the git history:
+  `git show 20227f5:iu/db/initialize.py`.
 
-These migrations leave safety copies in the data folder: `releases.db.before-release-migration`, and
+Once a migration has run on the live databases, it can be removed. The ones up to December 2026 were, so
+**a backup from before December 21, 2026 may need them**: after restoring one, start the bot once on the image
+`jonhayes37/iu-bot:823f255`, check the log for `Failed to`, then go back to the latest image. (That image also
+clears old event reminders in a `bot.db` from before December 13, 2026, after saving a copy of it.)
+
+Those migrations left safety copies in the data folder: `releases.db.before-release-migration`, and
 `hmas.db.before-partial-ballots`, `hall_of_fame.db.before-partial-ballots` and
 `hmas.db.before-nominee-artists`. Once the bot has run fine for a while, you can delete them.
 

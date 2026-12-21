@@ -3,7 +3,7 @@ All-time HallyU Music Awards stats, ready to paste into Discord.
 
     uv run python -m stats.hma_all_time [--places 5] [--own]
 
-Reads the snapshot of the bot's databases, so take a new one first (`make stats-snapshot`).
+Reads the snapshot of the bot's databases, so take a new one first (`make db-snapshot`).
 
 Members and sub-units count towards their group ("Yeji (Itzy)" is a nomination for Itzy, not Yeji), and an
 artist without a group counts as themselves. With --own, every artist counts only for what names them.

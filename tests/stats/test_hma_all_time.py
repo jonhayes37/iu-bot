@@ -115,4 +115,4 @@ def test_the_command_prints_and_saves_the_stats(snapshot, tmp_path, monkeypatch,
 def test_without_a_snapshot_it_says_what_to_run(tmp_path, capsys):
     assert main(["--snapshot", str(tmp_path)]) == 1
 
-    assert "make stats-snapshot" in capsys.readouterr().err
+    assert "make db-snapshot" in capsys.readouterr().err

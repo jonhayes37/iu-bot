@@ -140,17 +140,6 @@ class TestCloseListEvent:
         elsewhere.fetch_message.assert_awaited_once_with(99)
         message.edit.assert_awaited_once()
 
-    async def test_an_older_event_with_a_bare_message_id_is_looked_up_in_the_current_channel(self, admin):
-        create_new_event("old", "Old event", 3, "")
-        set_event_message_id("old", "777")
-        message = mock.MagicMock(spec=discord.Message, edit=mock.AsyncMock())
-        admin.channel.fetch_message = mock.AsyncMock(return_value=message)
-
-        await close_list_event.callback(admin, "old")
-
-        admin.channel.fetch_message.assert_awaited_once_with(777)
-        assert admin.sent[0].content == "Event `old` closed!"
-
     async def test_a_channel_that_no_longer_exists_still_closes_the_event(self, admin):
         create_new_event("mid_2026", "Mid-year List", 3, "")
         set_event_message_id("mid_2026", "999999:4242")

@@ -163,7 +163,6 @@ INDUCTEE_LISTS = [
 ]
 
 
-@pytest.mark.usefixtures("no_inductees")
 @pytest.mark.parametrize("inductees", INDUCTEE_LISTS)
 class TestInductees:
     """Who has been inducted, and when. Each name is in a list once."""
@@ -194,36 +193,9 @@ class TestInductees:
                                        Inductee("BTS", 2025)]
 
 
-@pytest.mark.usefixtures("no_inductees")
 def test_the_two_lists_are_separate():
     add_hall_of_famer("IU", 2024)
 
     assert add_lifetime_achiever("IU", 2026) is True
     assert get_hall_of_famers() == [Inductee("IU", 2024)]
     assert get_lifetime_achievers() == [Inductee("IU", 2026)]
-
-
-class TestSeededInductees:
-    """The schema seeds everyone inducted before the commands existed."""
-
-    def test_three_hall_of_famers_a_year_from_2020_to_2025(self):
-        hall_of_famers = get_hall_of_famers()
-
-        assert len(hall_of_famers) == 18
-        assert {year: sum(1 for i in hall_of_famers if i.year_inducted == year) for year in range(2020, 2026)} == \
-            dict.fromkeys(range(2020, 2026), 3)
-        assert hall_of_famers[:3] == [Inductee("BoA", 2020), Inductee("BTS", 2020), Inductee("Girls' Generation", 2020)]
-        assert find_hall_of_famer("Kenzie") == Inductee("Kenzie", 2025)
-
-    def test_one_lifetime_achiever_a_year_from_2020_to_2025(self):
-        assert get_lifetime_achievers() == [
-            Inductee("IU", 2020), Inductee("Psy", 2021), Inductee("JYP", 2022), Inductee("Min Hee Jin", 2023),
-            Inductee("Shinsadong Tiger", 2024), Inductee("Teddy", 2025)]
-
-    def test_restarting_doesnt_seed_them_twice_or_undo_later_inductions(self, databases):
-        add_hall_of_famer("Mamamoo", 2026)
-
-        databases(Database.HALL_OF_FAME)  # initializes the same database again, as a restart does
-
-        assert len(get_hall_of_famers()) == 19
-        assert len(get_lifetime_achievers()) == 6

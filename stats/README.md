@@ -16,17 +16,18 @@ with the chart for the Top 100 and the Top 15 So Far.
 | All-Time Top 15 | `/export-lists <event_id>` | `uv run python -m stats.ranked_lists all_time stats/data/all_time/all_time_2026_stats.txt` |
 | What Are You Listening To | `/export-lists <event_id>` | `uv run python -m stats.waylt stats/data/waylt/waylt_2026_10_stats.txt` |
 | HMA nominees (choosing them) | `/hma-nomination-export` → `<year>_hma_nominations.txt` | `uv run python -m stats.hma_nominations stats/data/hma/2026_hma_nominations.txt` |
-| Hall of Fame nominees (choosing them) | `/export-end-of-year-nominations` → `hall_of_fame_<year>.txt` | `uv run python -m stats.hall_of_fame stats/data/hhof/hall_of_fame_2026.txt` |
+| Hall of Fame nominees (choosing them) | `/export-end-of-year-nominations` → `hall_of_fame_<year>.txt`, and `make db-snapshot` | `uv run python -m stats.hall_of_fame stats/data/hhof/hall_of_fame_2026.txt` |
 | What Are You Listening To, all time | the old spreadsheet (`.csv`) and/or every `/export-lists` file, oldest first | `uv run python -m stats.waylt_all_time Picks.csv stats/data/waylt/*_stats.txt` |
 
-| All-time HMA stats (to post in Discord) | `make stats-snapshot` → a copy of the bot's databases | `uv run python -m stats.hma_all_time` |
+| All-time HMA stats (to post in Discord) | `make db-snapshot` → a copy of the bot's databases | `uv run python -m stats.hma_all_time` |
 
 The HMA and Hall of Fame results come from `/end-of-year-results` in Discord.
 
 ## The database snapshot
 
-`make stats-snapshot` copies `hmas.db`, `top_songs.db` and `hall_of_fame.db` from the bot's container over SSH into
-`stats/data/db/` (git-ignored: they hold members' IDs and ballots). Set the server once, in `stats/data/nas.mk`:
+`make db-snapshot` copies every database from the bot's container over SSH into `stats/data/db/`. The stats use
+`hmas.db`, `top_songs.db` and `hall_of_fame.db`; the rest are for checking their state. The folder is git-ignored:
+the files hold members' IDs, ballots and secret poll votes. Set the server once, in `stats/data/nas.mk`:
 
 ```make
 NAS := root@192.168.0.10
@@ -35,7 +36,7 @@ CONTAINER := IUBot
 
 It opens the live databases read-only, and only replaces the earlier snapshot once every copy has passed SQLite's
 integrity check. It needs your SSH key on the server (it never asks for a password). Run it when the data has
-changed, after `/end-of-year-close` for the HMA stats. **It reads the live databases, so it's for the admin to
+changed: after `/end-of-year-close` for the HMA stats, and before ranking the Hall of Fame nominations. **It reads the live databases, so it's for the admin to
 run, not an assistant.**
 
 ## All-time HMA stats
@@ -150,8 +151,7 @@ spots are your call), or `short by N` (fewer different nominees than the minimum
 `stats.hall_of_fame` ranks the Hall of Fame nominations by how many members nominated each one, with names
 matched as in **How it counts**. A line can hold several nominees separated by commas. As in the HMA tally,
 nominees with one nomination are listed separately, A to Z. **Data notes** lists anyone already inducted
-(read from the seeded inductees in `iu/db/schema/hall_of_fame.sql`, so inductees added later with
-`/add-hall-of-famer` aren't known), spellings counted as one, and names that look alike or contain one
+(from the [database snapshot](#the-database-snapshot), so run `make db-snapshot` first), spellings counted as one, and names that look alike or contain one
 another (`Beast/Highlight` and `Highlight`).
 
 ## Taste connections
@@ -211,7 +211,7 @@ ways still counts as shared.
 | `hall_of_fame.py` | The Hall of Fame nominations ranking |
 | `waylt.py`, `waylt_all_time.py` | The What Are You Listening To reports |
 | `hma_all_time.py` | The all-time HMA stats |
-| `snapshot.py` | Copies the bot's databases (`make stats-snapshot`) |
+| `snapshot.py` | Copies the bot's databases (`make db-snapshot`) |
 | `common/database.py` | Reads the snapshot. The only module with SQL |
 | `common/parsing.py` | Reads the export files |
 | `common/normalize.py` | Matches names; `ARTIST_ALIASES` |

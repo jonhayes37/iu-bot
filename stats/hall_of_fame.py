@@ -6,19 +6,20 @@ Ranks the HallyU Hall of Fame nominations from /export-end-of-year-nominations (
 Each nominee is counted once per member who nominated it, with names matched as in the other reports
 (case, spacing, punctuation, nicknames). A line can hold several nominees separated by commas. Nominees
 with 2 or more nominations are ranked; those with one are listed separately, A to Z. Data notes list the
-spellings counted as one, names that look alike, and anyone already inducted (from the bot's schema).
+spellings counted as one, names that look alike, and anyone already inducted
+(from the database snapshot, so run `make db-snapshot` first).
 """
 
 import argparse
-import contextlib
 import difflib
 import itertools
 import re
-import sqlite3
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from stats.common.database import SNAPSHOT_DIR, SnapshotMissingError, load_inductees
 from stats.common.normalize import Names, artist_key
 from stats.common.report import OUTPUT_DIR, Report, write_report
 from stats.common.tally import competition_ranks
@@ -29,7 +30,6 @@ LIST_SEPARATOR = re.compile(r"\s*[,;]\s*")
 # A list marker someone typed before a name: "1.", "2)", "-", "•"
 LIST_MARKER = re.compile(r"^(?:\d+[.)]|[-•*])\s*")
 NEAR_MATCH_RATIO = 0.8
-SCHEMA = Path(__file__).resolve().parent.parent / "iu" / "db" / "schema" / "hall_of_fame.sql"
 
 
 class HallOfFameFileError(ValueError):
@@ -109,26 +109,17 @@ class Tally:
         return sorted((self.names[key], inductees[key]) for key in self.by_key if key in inductees)
 
 
-def load_inductees(schema: Path = SCHEMA) -> dict[str, str]:
-    """Everyone the bot's schema seeds as inducted, by matching key, e.g. {"bts": "Hall of Fame 2020"}."""
-    if not schema.exists():
-        return {}
-    with contextlib.closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(schema.read_text(encoding="utf-8"))
-        rows = [(name, f"Hall of Fame {year}") for name, year in db.execute(
-            "SELECT name, year_inducted FROM hall_of_famers")]
-        rows += [(name, f"Lifetime Achievement {year}") for name, year in db.execute(
-            "SELECT name, year_inducted FROM lifetime_achievers")]
-    inductees: dict[str, str] = {}
-    for name, label in rows:
+def inductees_by_key(inductees: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """What each inductee is in as, by matching key, e.g. {"bts": "Hall of Fame 2020"}."""
+    by_key: dict[str, str] = {}
+    for name, label in inductees:
         key = artist_key(name)
-        inductees[key] = f"{inductees[key]}, {label}" if key in inductees else label
-    return inductees
+        by_key[key] = f"{by_key[key]}, {label}" if key in by_key else label
+    return by_key
 
 
-def build_report(path: Path, inductees: dict[str, str] | None = None) -> Report:
+def build_report(path: Path, inductees: dict[str, str]) -> Report:
     tally = Tally(parse_nominations(path.read_text(encoding="utf-8")))
-    inductees = load_inductees() if inductees is None else inductees
     year = match.group() if (match := re.search(r"20\d\d", path.name)) else ""
     ranked, singles = tally.ranked(), tally.singles()
     report = Report(" ".join(f"HallyU Hall of Fame {year} nominations".split()),
@@ -171,10 +162,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("path", type=Path, help="the hall_of_fame_<year>.txt /export-end-of-year-nominations made")
     parser.add_argument("--out-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--snapshot", type=Path, default=SNAPSHOT_DIR,
+                        help="folder with the snapshot's hall_of_fame.db")
     args = parser.parse_args(argv)
     try:
-        report = build_report(args.path)
-    except (HallOfFameFileError, FileNotFoundError) as ex:
+        report = build_report(args.path, inductees_by_key(load_inductees(args.snapshot)))
+    except (HallOfFameFileError, FileNotFoundError, SnapshotMissingError) as ex:
         print(f"Error: {ex}", file=sys.stderr)
         return 1
     write_report(report, f"{args.path.stem}_tally", args.out_dir)

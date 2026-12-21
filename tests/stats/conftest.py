@@ -23,14 +23,16 @@ def make_list_file(tmp_path):
 
 
 class Snapshot:
-    """A made-up snapshot of the bot's hmas.db. Artists are read from the names, as the bot does."""
+    """A made-up snapshot of the bot's hmas.db and hall_of_fame.db. Artists are read from the names, as the bot does."""
 
     def __init__(self, folder):
         self.folder = folder
-        self._run(lambda conn: conn.executescript((SCHEMAS / "hmas.sql").read_text(encoding="utf-8")))
+        for name in ("hmas", "hall_of_fame"):
+            schema = (SCHEMAS / f"{name}.sql").read_text(encoding="utf-8")
+            self._run(lambda conn, script=schema: conn.executescript(script), f"{name}.db")
 
-    def _run(self, action):
-        with contextlib.closing(sqlite3.connect(self.folder / "hmas.db")) as conn:
+    def _run(self, action, database="hmas.db"):
+        with contextlib.closing(sqlite3.connect(self.folder / database)) as conn:
             action(conn)
             conn.commit()
 
@@ -49,8 +51,12 @@ class Snapshot:
                              [(voter, year, category_id, *choices) for voter, choices in enumerate(ballots)])
         self._run(add)
 
+    def induct(self, table, name, year):
+        """Adds someone to hall_of_famers or lifetime_achievers."""
+        self._run(lambda conn: conn.execute(f"INSERT INTO {table} VALUES (?, ?)", (name, year)), "hall_of_fame.db")
+
 
 @pytest.fixture(name="snapshot")
 def make_snapshot(tmp_path):
-    """An empty snapshot to add awards to."""
+    """An empty snapshot to add awards and inductees to."""
     return Snapshot(tmp_path)

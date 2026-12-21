@@ -276,20 +276,13 @@ class TestButtons:
         assert (modal.year, modal.hof_text.default) == (2026, "BTS")
 
     async def test_the_hall_of_fame_button_lists_who_is_already_in(self, interaction):
-        add_hall_of_famer("Mamamoo", 2026)
+        for name, year in [("Mamamoo", 2026), ("SHINee", 2021), ("KARA", 2021)]:
+            add_hall_of_famer(name, year)
 
         await HallOfFameNominationButton(2026).callback(interaction)
 
         listing = interaction.response.send_modal.await_args.args[0].children[0]
-        assert listing.content.splitlines()[1:] == [
-            "**2020:** BoA, BTS, Girls' Generation",
-            "**2021:** Bigbang, KARA, SHINee",
-            "**2022:** IU, Psy, Twice",
-            "**2023:** 2NE1, Blackpink, Seventeen",
-            "**2024:** 4Minute, Red Velvet, Shinsadong Tiger",
-            "**2025:** GFriend, JYP, Kenzie",
-            "**2026:** Mamamoo",
-        ]
+        assert listing.content.splitlines()[1:] == ["**2021:** KARA, SHINee", "**2026:** Mamamoo"]
 
     async def test_a_database_failure_is_reported_to_the_user(self, interaction, execute):
         execute(Database.TOP_SONGS, "DROP TABLE eoy_top_songs")

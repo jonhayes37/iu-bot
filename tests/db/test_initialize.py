@@ -3,13 +3,8 @@
 import logging
 import sqlite3
 
-import pytest
-
 from config import Database
-from db.initialize import (
-    COLUMN_MIGRATIONS, _allow_several_releases_per_message, _remind_each_date_of_repeating_events,
-    initialize_databases
-)
+from db.initialize import COLUMN_MIGRATIONS, initialize_databases
 
 
 def _tables(path) -> set[str]:
@@ -85,46 +80,6 @@ class TestInitializeDatabases:
 
         assert "Could not find schema file" in caplog.text
 
-    def test_a_failed_column_migration_is_reported_and_startup_carries_on(self, databases, monkeypatch, caplog):
-        databases(Database.TOURNAMENTS)
-
-        def broken(*_):
-            raise sqlite3.OperationalError("disk I/O error")
-
-        monkeypatch.setattr("db.initialize.ensure_column", broken)
-
-        with caplog.at_level(logging.ERROR, logger="iu-bot"):
-            initialize_databases()
-
-        assert "Failed to add tournaments.description" in caplog.text
-
-    def test_a_failed_releases_rebuild_is_reported_and_startup_carries_on(self, databases, monkeypatch, caplog):
-        databases(Database.RELEASES)
-
-        def broken(_):
-            raise sqlite3.OperationalError("disk I/O error")
-
-        monkeypatch.setattr("db.initialize._allow_several_releases_per_message", broken)
-
-        with caplog.at_level(logging.ERROR, logger="iu-bot"):
-            initialize_databases()
-
-        assert "Failed to update the new_releases table" in caplog.text
-
-    def test_a_failed_notified_events_rebuild_is_reported_and_startup_carries_on(self, databases, monkeypatch,
-                                                                               caplog):
-        databases(Database.BOT)
-
-        def broken(_):
-            raise sqlite3.OperationalError("disk I/O error")
-
-        monkeypatch.setattr("db.initialize._remind_each_date_of_repeating_events", broken)
-
-        with caplog.at_level(logging.ERROR, logger="iu-bot"):
-            initialize_databases()
-
-        assert "Failed to update the notified_events table" in caplog.text
-
     def test_reports_rows_that_break_a_foreign_key(self, tmp_path, monkeypatch, caplog):
         path = tmp_path / "lists.db"
         monkeypatch.setenv("DB_PATH_LISTS", str(path))
@@ -144,215 +99,45 @@ class TestInitializeDatabases:
 class TestColumnMigrations:
     """COLUMN_MIGRATIONS brings databases created before a column existed up to date."""
 
-    def test_new_databases_already_have_every_migrated_column(self, all_databases):
-        for db, table, column, _ in COLUMN_MIGRATIONS:
-            assert column in _columns(all_databases[db], table)
+    MIGRATION = (Database.TOURNAMENTS, "tournaments", "note", "TEXT")
 
-    @pytest.mark.parametrize("db, table, column", [(db, table, column) for db, table, column, _ in COLUMN_MIGRATIONS])
-    def test_an_old_database_gains_the_column(self, tmp_path, monkeypatch, db, table, column):
-        path = tmp_path / f"{db.value}.db"
-        monkeypatch.setenv(db.env_var, str(path))
-        initialize_databases()
-        # Rebuild the table without the column, like a database made before it was added
-        conn = sqlite3.connect(path)
-        conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-        conn.commit()
-        conn.close()
-        assert column not in _columns(path, table)
+    def test_an_old_database_gains_the_column_and_keeps_its_rows(self, databases, execute, query, monkeypatch):
+        databases(Database.TOURNAMENTS)
+        execute(Database.TOURNAMENTS, "INSERT INTO tournaments (tournament_id, name) VALUES ('t1', 'Best Song')")
+        monkeypatch.setattr("db.initialize.COLUMN_MIGRATIONS", [self.MIGRATION])
 
         initialize_databases()
+        initialize_databases()      # already there: nothing to do
 
-        assert column in _columns(path, table)
+        assert [tuple(row) for row in query(Database.TOURNAMENTS, "SELECT name, note FROM tournaments")] == [
+            ("Best Song", None)]
 
+    def test_a_database_that_is_not_configured_is_skipped(self, monkeypatch, caplog):
+        monkeypatch.setattr("db.initialize.COLUMN_MIGRATIONS", [self.MIGRATION])
 
-class TestSeveralReleasesPerMessage:
-    """Old releases databases allowed one link per Discord message; startup rebuilds them."""
-
-    OLD_TABLE = """
-        CREATE TABLE new_releases (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            video_id TEXT UNIQUE NOT NULL,
-            original_url TEXT NOT NULL,
-            message_id TEXT UNIQUE NOT NULL,
-            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-            processed BOOLEAN DEFAULT 0
-        )
-    """
-
-    def _old_database(self, tmp_path, monkeypatch):
-        path = tmp_path / "releases.db"
-        monkeypatch.setenv("DB_PATH_RELEASES", str(path))
-        conn = sqlite3.connect(path)
-        conn.execute("CREATE TABLE youtube_playlists (id INTEGER PRIMARY KEY, year INTEGER, playlist_id TEXT UNIQUE)")
-        conn.execute(self.OLD_TABLE)
-        conn.execute("INSERT INTO new_releases (video_id, original_url, message_id, processed) "
-                     "VALUES ('v1', 'https://youtu.be/v1', 'm1', 1), ('v2', 'https://youtu.be/v2', 'm2', 0)")
-        conn.commit()
-        conn.close()
-        return path
-
-    def test_rebuilds_the_table_and_keeps_every_row(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-
-        initialize_databases()
-
-        conn = sqlite3.connect(path)
-        rows = conn.execute("SELECT id, video_id, message_id, processed FROM new_releases ORDER BY id").fetchall()
-        conn.close()
-        assert rows == [(1, "v1", "m1", 1), (2, "v2", "m2", 0)]
-
-    def test_one_message_can_now_hold_several_links(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-
-        initialize_databases()
-
-        conn = sqlite3.connect(path)
-        conn.execute("INSERT INTO new_releases (video_id, original_url, message_id) VALUES ('v3', 'u', 'm1')")
-        conn.commit()
-        assert conn.execute("SELECT COUNT(*) FROM new_releases WHERE message_id = 'm1'").fetchone()[0] == 2
-        conn.close()
-
-    def test_the_same_link_in_the_same_message_is_still_a_duplicate(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-        initialize_databases()
-
-        conn = sqlite3.connect(path)
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute("INSERT INTO new_releases (video_id, original_url, message_id) VALUES ('v1', 'u', 'm1')")
-        conn.close()
-
-    def test_saves_a_copy_of_the_old_database_first(self, tmp_path, monkeypatch):
-        self._old_database(tmp_path, monkeypatch)
-
-        initialize_databases()
-
-        copy = tmp_path / "releases.db.before-release-migration"
-        assert copy.exists()
-        conn = sqlite3.connect(copy)
-        assert conn.execute("SELECT COUNT(*) FROM new_releases").fetchone()[0] == 2
-        conn.close()
-
-    def test_indexes_survive_the_rebuild(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-
-        initialize_databases()
-
-        conn = sqlite3.connect(path)
-        names = {row[1] for row in conn.execute("PRAGMA index_list(new_releases)")}
-        conn.close()
-        assert {"idx_unprocessed_releases", "idx_video_id"} <= names
-
-    def test_a_current_database_is_left_alone(self, databases):
-        paths = databases(Database.RELEASES)
-
-        initialize_databases()
-
-        assert not (paths[Database.RELEASES].parent / "releases.db.before-release-migration").exists()
-
-    def test_a_failed_rebuild_changes_nothing(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-        # A leftover table with the temporary name makes the rename fail part way through
-        conn = sqlite3.connect(path)
-        conn.execute("CREATE TABLE new_releases_old (x)")
-        conn.commit()
-        conn.close()
-
-        with pytest.raises(sqlite3.OperationalError):
-            _allow_several_releases_per_message(str(path))
-
-        conn = sqlite3.connect(path)
-        assert conn.execute("SELECT COUNT(*) FROM new_releases").fetchone()[0] == 2
-        conn.close()
-
-
-class TestRemindEachDateOfRepeatingEvents:
-    """Old bot databases keyed event reminders on the event alone; startup rebuilds the table."""
-
-    def _old_database(self, tmp_path, monkeypatch):
-        path = tmp_path / "bot.db"
-        monkeypatch.setenv("DB_PATH_BOT", str(path))
-        conn = sqlite3.connect(path)
-        conn.execute("CREATE TABLE notified_events (event_id INTEGER PRIMARY KEY, "
-                     "notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-        conn.execute("INSERT INTO notified_events (event_id) VALUES (111), (222)")
-        conn.commit()
-        conn.close()
-        return path
-
-    def test_the_start_time_becomes_part_of_the_key(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-
-        initialize_databases()
-
-        conn = sqlite3.connect(path)
-        conn.execute("INSERT INTO notified_events (event_id, start_time) VALUES (111, '2026-12-06 20:00:00')")
-        conn.execute("INSERT INTO notified_events (event_id, start_time) VALUES (111, '2026-12-13 20:00:00')")
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute("INSERT INTO notified_events (event_id, start_time) VALUES (111, '2026-12-13 20:00:00')")
-        conn.close()
-
-    def test_the_old_rows_are_dropped_and_the_rest_of_the_database_is_kept(self, tmp_path, monkeypatch, caplog):
-        path = self._old_database(tmp_path, monkeypatch)
-        conn = sqlite3.connect(path)
-        conn.execute("CREATE TABLE statuses (id INTEGER PRIMARY KEY AUTOINCREMENT, status_text TEXT NOT NULL, "
-                     "max_duration_days INTEGER NOT NULL DEFAULT 7, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-        conn.execute("INSERT INTO statuses (status_text) VALUES ('kept')")
-        conn.commit()
-        conn.close()
-
-        with caplog.at_level(logging.INFO, logger="iu-bot"):
+        with caplog.at_level(logging.ERROR, logger="iu-bot"):
             initialize_databases()
 
-        conn = sqlite3.connect(path)
-        assert conn.execute("SELECT COUNT(*) FROM notified_events").fetchone()[0] == 0
-        assert conn.execute("SELECT status_text FROM statuses").fetchall() == [("kept",)]
-        conn.close()
-        assert "Rebuilt notified_events" in caplog.text
+        assert not caplog.text
 
-    def test_saves_a_copy_of_the_old_database_first(self, tmp_path, monkeypatch):
-        self._old_database(tmp_path, monkeypatch)
+    def test_a_failure_is_reported_and_startup_carries_on(self, databases, monkeypatch, caplog):
+        def broken(*_):
+            raise sqlite3.OperationalError("disk I/O error")
 
-        initialize_databases()
+        monkeypatch.setattr("db.initialize.COLUMN_MIGRATIONS", [self.MIGRATION])
+        monkeypatch.setattr("db.initialize.ensure_column", broken)
 
-        conn = sqlite3.connect(tmp_path / "bot.db.before-event-migration")
-        assert conn.execute("SELECT event_id FROM notified_events ORDER BY event_id").fetchall() == [(111,), (222,)]
-        conn.close()
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            databases(Database.TOURNAMENTS)
 
-    def test_an_earlier_copy_is_not_overwritten(self, tmp_path, monkeypatch):
-        self._old_database(tmp_path, monkeypatch)
-        backup = tmp_path / "bot.db.before-event-migration"
-        backup.write_bytes(b"earlier copy")
+        assert "Failed to add tournaments.note" in caplog.text
+        assert "All databases initialized" in caplog.text
 
-        initialize_databases()
 
-        assert backup.read_bytes() == b"earlier copy"
+def test_every_migrated_column_is_in_the_schema_too(databases, monkeypatch):
+    """New databases are made from the schemas alone, so a column can't be only in COLUMN_MIGRATIONS."""
+    monkeypatch.setattr("db.initialize.COLUMN_MIGRATIONS", [])
+    paths = databases(*Database)
 
-    def test_a_current_database_is_left_alone(self, databases, execute, query):
-        paths = databases(Database.BOT)
-        execute(Database.BOT, "INSERT INTO notified_events (event_id, start_time) VALUES (1, '2026-12-13 20:00:00')")
-
-        initialize_databases()
-
-        assert not (paths[Database.BOT].parent / "bot.db.before-event-migration").exists()
-        assert len(query(Database.BOT, "SELECT * FROM notified_events")) == 1
-
-    def test_a_database_without_the_table_is_left_alone(self, tmp_path):
-        path = tmp_path / "bot.db"
-        sqlite3.connect(path).close()
-
-        _remind_each_date_of_repeating_events(str(path))
-
-        assert not _tables(path)
-        assert not (tmp_path / "bot.db.before-event-migration").exists()
-
-    def test_a_failed_rebuild_changes_nothing(self, tmp_path, monkeypatch):
-        path = self._old_database(tmp_path, monkeypatch)
-        monkeypatch.setattr("db.initialize._NOTIFIED_EVENTS_TABLE_SQL", "CREATE TABLE broken (")
-
-        with pytest.raises(sqlite3.OperationalError):
-            _remind_each_date_of_repeating_events(str(path))
-
-        assert _columns(path, "notified_events") == ["event_id", "notified_at"]
-        conn = sqlite3.connect(path)
-        assert conn.execute("SELECT COUNT(*) FROM notified_events").fetchone()[0] == 2
-        conn.close()
+    for db, table, column, _ in COLUMN_MIGRATIONS:
+        assert column in _columns(paths[db], table)

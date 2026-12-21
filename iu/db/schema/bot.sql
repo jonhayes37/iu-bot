@@ -6,8 +6,7 @@ CREATE TABLE IF NOT EXISTS statuses (
 );
 
 -- Scheduled event dates whose 15-minute reminder thread has been posted, so a restart doesn't post it again.
--- A repeating event keeps one ID for every date, so the start time is part of the key
--- (keep in step with _NOTIFIED_EVENTS_TABLE_SQL in db/initialize.py).
+-- A repeating event keeps one ID for every date, so the start time is part of the key.
 CREATE TABLE IF NOT EXISTS notified_events (
     event_id INTEGER NOT NULL,
     start_time TIMESTAMP NOT NULL,          -- UTC, "YYYY-MM-DD HH:MM:SS"
