@@ -7,6 +7,7 @@ Far (mid-year) and the All-Time Top 15.
     uv run python -m stats.ranked_lists all_time stats/data/all_time/all_time_2026_stats.txt
 
 The report is printed and saved in stats/output/, with the scatter chart for top_100 and mid_year.
+top_100 also writes the final ranking as a file for the bot's /top-100-set.
 Songs level on points are ranked by the most #1 picks, then the most picks, then a random draw; the
 report names the seed, so `--seed N` repeats the same draw.
 """
@@ -46,12 +47,14 @@ class ListFormat:
     chart_title: str | None = None  # draw the scatter chart, with this title
     chart_labels: int = 0  # label the top this-many songs on the chart (as well as each column's extremes)
     compare_lists: bool = True  # the closest-lists and alignment sections
+    upload_file: bool = False  # write the final ranking as a file for the bot's /top-100-set
     artist_chart: bool = False  # rank artists by their songs' places in the video (#1 = cutoff points, last = 1)
 
 
 FORMATS = {
     "top_100": ListFormat("Top 25 Songs of {year}", ranked=25, cutoff=100,
-                          chart_title="Top K-Pop Songs of {year}", chart_labels=20, artist_chart=True),
+                          chart_title="Top K-Pop Songs of {year}", chart_labels=20, artist_chart=True,
+                          upload_file=True),
     "mid_year": ListFormat("Top 15 Songs of {year} So Far", ranked=15, honourable=1, cutoff=15, ranking_rows=25,
                            chart_title="Top K-Pop Songs of {year} So Far", chart_labels=15, artist_chart=True),
     # Few songs repeat on all-time lists, so the artists are what's ranked
@@ -101,6 +104,8 @@ class RankedListReport:
             self._made_the_cutoff()
         if self.fmt.chart_title:
             self._chart(out_dir)
+        if self.fmt.upload_file:
+            self._upload_file(out_dir)
         self._data_notes()
         mismatch_checks(self.report, self.tallies)
         raw_listings(self.report, self.tallies)
@@ -216,6 +221,19 @@ class RankedListReport:
         self.report.section("Chart", f"Saved to {result.path}")
         for label in result.crowded:
             self.report.line(f"  Couldn't find a clear spot for the label {label!r}; it overlaps something.")
+
+    def _upload_file(self, out_dir: Path):
+        """The final ranking, for /top-100-set. Never replaces one, since the admin adds groups to it by hand."""
+        path = out_dir / f"top_100_{self.year}.txt"
+        self.report.section("File for /top-100-set")
+        if path.exists():
+            self.report.line(f"⚠️ {path} was already there, so it was left alone. Delete it to get a new one.")
+            return
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{p.place}. {self.name(p.tally.key)} | {p.tally.points}\n"
+                                for p in self.placings[:self.fmt.cutoff]), encoding="utf-8")
+        self.report.line(f"Saved to {path}. Put a member's or sub-unit's group in brackets before uploading it: "
+                         "Dayoung (WJSN) // What's a girl to do")
 
     def _data_notes(self):
         data_notes(self.report, self.tallies, *self._draw_notes())

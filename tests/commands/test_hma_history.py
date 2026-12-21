@@ -5,11 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 from commands.hma_history import (
-    MAX_EMBED_LENGTH, artist_autocomplete, award_autocomplete, hma_artist, hma_artist_year, hma_award_history,
+    artist_autocomplete, award_autocomplete, hma_artist, hma_artist_year, hma_award_history,
     hma_results, hma_winners, year_autocomplete
 )
 from config import Database
 from db.hmas import Win, save_hma_vote, save_hma_winners, set_final_nominees
+from ui.results import MAX_EMBED_LENGTH
 from utils.nominees import NomineeArtists
 
 IVE, XG = NomineeArtists(("IVE",)), NomineeArtists(("XG",))

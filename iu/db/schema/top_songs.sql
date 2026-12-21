@@ -26,3 +26,26 @@ CREATE TABLE IF NOT EXISTS eoy_list_songs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_eoy_list_songs_artist ON eoy_list_songs(artist, title);
+
+-- The final Top 100 of each year, as uploaded with /top-100-set. Stored rather than counted from
+-- eoy_list_songs, because songs level on every count were put in order by a random draw.
+-- artist is as the admin wrote it, with any group in brackets: "Dayoung (WJSN)". points can be unknown.
+CREATE TABLE IF NOT EXISTS eoy_top_100 (
+    award_year INTEGER NOT NULL,
+    place INTEGER NOT NULL CHECK (place BETWEEN 1 AND 100),
+    artist TEXT NOT NULL,
+    title TEXT NOT NULL,
+    points INTEGER,
+    PRIMARY KEY (award_year, place)
+);
+
+-- Who each of those songs counts for, as in hma_nominee_artists (hmas.sql): 'credited' is an artist it
+-- names, 'related' a group in brackets.
+CREATE TABLE IF NOT EXISTS eoy_top_100_artists (
+    award_year INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    artist TEXT NOT NULL,
+    relation TEXT NOT NULL CHECK (relation IN ('credited', 'related')),
+    PRIMARY KEY (award_year, place, artist),
+    FOREIGN KEY (award_year, place) REFERENCES eoy_top_100(award_year, place) ON DELETE CASCADE
+);

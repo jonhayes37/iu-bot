@@ -254,3 +254,27 @@ class TestChecksAndRawListings:
         rows = [r for r in table_rows(section(text, "Raw: every artist by total picks")) if not r[0].startswith("-")]
         assert rows[0] == ["Artist", "Picks", "Songs", "Members"]
         assert rows[1][:2] == ["IVE", "2"]
+
+
+class TestFileForTheBot:
+    """The final ranking, for /top-100-set."""
+
+    FORMAT = ListFormat("Top 3 ({year})", ranked=3, cutoff=2, upload_file=True)
+    LISTS = export(("Jo", ["IVE // Odd", "XG // Gala", "BTS // Swim"]))
+
+    def test_it_has_the_songs_in_the_video_with_their_points(self, list_file, tmp_path):
+        text = build(self.FORMAT, list_file(self.LISTS, name="top_3_2026.txt"), tmp_path)
+
+        path = tmp_path / "out" / "top_100_2026.txt"
+        assert path.read_text(encoding="utf-8") == "1. IVE // Odd | 3\n2. XG // Gala | 2\n"
+        assert f"Saved to {path}." in section(text, "File for /top-100-set")
+
+    def test_one_that_is_already_there_is_left_alone(self, list_file, tmp_path):
+        path = tmp_path / "out" / "top_100_2026.txt"
+        path.parent.mkdir()
+        path.write_text("with groups added", encoding="utf-8")
+
+        text = build(self.FORMAT, list_file(self.LISTS, name="top_3_2026.txt"), tmp_path)
+
+        assert path.read_text(encoding="utf-8") == "with groups added"
+        assert "it was left alone" in section(text, "File for /top-100-set")

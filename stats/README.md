@@ -88,6 +88,9 @@ so adding or replacing files in `stats/data/` doesn't change them.
 - **Ties** in a points ranking go to the most #1 picks, then the most picks, then a random draw. Drawn
   places are marked `*`, and the report gives the seed: `--seed N` repeats the same draw. If the draw
   decides who makes the video (the Top 100 or Top 15 cutoff), **Data notes** says so and names the songs.
+- **The final Top 100** is also written to `stats/output/top_100_<year>.txt`, for the bot's `/top-100-set`. Add
+  groups in brackets to that file first: `Dayoung (WJSN) // What's a girl to do`. Running the report again leaves
+  the file alone, so your changes are safe; delete it to get a new one.
 - **The All-Time Top 15 ranks artists**, since few songs repeat on all-time lists.
 - **Checking the data:** the ranked-list reports end with checks and raw listings for finding typos and
   mismatched picks. The checks list one title under different artists (`IVE // Odd` and `Gaeul // Odd`),

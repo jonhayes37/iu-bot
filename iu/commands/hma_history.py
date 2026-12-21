@@ -8,10 +8,8 @@ from services.hma_history import (
     artist_history, artist_year, award_history, award_results, find_artist, find_award, matching_artists,
     matching_awards, year_winners, years_of
 )
-from utils.discord_files import text_file
+from ui.results import refuse, show_results
 
-# What an embed's description can hold; anything longer is sent as a file
-MAX_EMBED_LENGTH = 4096
 MAX_SUGGESTIONS = 25
 # The longest value a suggestion can carry
 MAX_NAME_LENGTH = 100
@@ -41,28 +39,16 @@ async def year_autocomplete(interaction: discord.Interaction, current: str):
             for year in years if str(current) in str(year)][:MAX_SUGGESTIONS]
 
 
-async def _refuse(interaction: discord.Interaction, text: str):
-    await interaction.response.send_message(f"❌ {text}", ephemeral=True)
-
-
 async def _show(interaction: discord.Interaction, title: str, lines: list[str]):
-    """Posts the results for everyone to see."""
-    text = "\n".join(lines)
-    if len(text) <= MAX_EMBED_LENGTH:
-        await interaction.response.send_message(
-            embed=discord.Embed(title=title, description=text, color=discord.Color.gold()))
-        return
-    # Uploading the file can take longer than the 3 seconds Discord allows for a first response
-    await interaction.response.defer()
-    await interaction.followup.send(f"**{title}** is in the file.", file=text_file(f"{title}\n\n{text}", "hmas.txt"))
+    await show_results(interaction, title, lines, "hmas.txt")
 
 
 async def _find_award(interaction: discord.Interaction, wins: list[PastWin], award: str) -> str | None:
     """The award's ID, or None after telling the user there's no such award."""
     found = find_award(wins, award)
     if found is None:
-        await _refuse(interaction, f"There are no results for an award called **{award}**. "
-                                   "Pick one from the list as you type.")
+        await refuse(interaction, f"There are no results for an award called **{award}**. "
+                                  "Pick one from the list as you type.")
     return found
 
 
@@ -70,8 +56,8 @@ async def _find_artist(interaction: discord.Interaction, wins: list[PastWin], ar
     """The artist's name, or None after telling the user nobody by that name has been nominated."""
     found = find_artist(wins, artist)
     if found is None:
-        await _refuse(interaction, f"I can't find **{artist}** in the HMAs. Check the spelling, or pick from the "
-                                   "list as you type.")
+        await refuse(interaction, f"I can't find **{artist}** in the HMAs. Check the spelling, or pick from the "
+                                  "list as you type.")
     return found
 
 
@@ -80,8 +66,8 @@ async def _has_results(interaction: discord.Interaction, wins: list[PastWin], ye
     years = years_of(wins)
     if year in years:
         return True
-    await _refuse(interaction, f"There are no {what} results for {year}. "
-                               f"There are for: {', '.join(map(str, years))}." if years else NO_RESULTS_YET)
+    await refuse(interaction, f"There are no {what} results for {year}. "
+                              f"There are for: {', '.join(map(str, years))}." if years else NO_RESULTS_YET)
     return False
 
 

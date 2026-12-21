@@ -1,13 +1,27 @@
-"""Database operations for End of Year Top 25 submissions.
+"""Database operations for End of Year Top 25 submissions, and the final Top 100s made from them.
 
-Every function takes the awards year it works on (the year of the hub or command that asked).
+Every function about one year takes the awards year it works on (the year of the hub or command that asked).
 """
 
 import sqlite3
+from dataclasses import dataclass
 
 from config import Database
 from db.connection import db_connection
+from utils.nominees import NomineeArtists
 from utils.songs import artist_key, split_song, title_key
+
+
+@dataclass(frozen=True)
+class ChartSong:
+    """A song in a year's final Top 100."""
+    year: int
+    place: int
+    artist: str                 # as the admin wrote it, with any group in brackets
+    title: str
+    points: int | None
+    artists: NomineeArtists     # who it counts for
+
 
 def save_top_songs(
     award_year: int, user_id: int, username: str,
@@ -84,3 +98,31 @@ def get_all_top_songs(award_year: int) -> list[dict]:
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM eoy_top_songs WHERE award_year = ?", (award_year,))
         return [dict(row) for row in cursor.fetchall()]
+
+def save_top_100(award_year: int, songs: list[ChartSong]) -> bool:
+    """Saves a year's final ranking, instead of any saved before. Returns whether there was one."""
+    with db_connection(Database.TOP_SONGS) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        replaced = conn.execute("DELETE FROM eoy_top_100 WHERE award_year = ?", (award_year,)).rowcount > 0
+        conn.executemany("INSERT INTO eoy_top_100 (award_year, place, artist, title, points) VALUES (?, ?, ?, ?, ?)",
+                         [(award_year, song.place, song.artist, song.title, song.points) for song in songs])
+        conn.executemany("""
+            INSERT INTO eoy_top_100_artists (award_year, place, artist, relation) VALUES (?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
+        """, [(award_year, song.place, artist, relation) for song in songs
+              for relation, artists in (("credited", song.artists.credited), ("related", song.artists.related))
+              for artist in artists])
+    return replaced
+
+def get_top_100_songs() -> list[ChartSong]:
+    """Every song of every saved Top 100, newest year first and in order."""
+    with db_connection(Database.TOP_SONGS) as conn:
+        songs = conn.execute("SELECT award_year, place, artist, title, points FROM eoy_top_100 "
+                             "ORDER BY award_year DESC, place").fetchall()
+        counts_for = conn.execute("SELECT award_year, place, relation, artist FROM eoy_top_100_artists "
+                                "ORDER BY rowid").fetchall()
+    artists: dict[tuple[int, int, str], list[str]] = {}
+    for *song, artist in counts_for:
+        artists.setdefault(tuple(song), []).append(artist)
+    return [ChartSong(*song, NomineeArtists(*(tuple(artists.get((song[0], song[1], relation), ()))
+                                              for relation in ("credited", "related")))) for song in songs]

@@ -12,6 +12,7 @@ from discord.utils import escape_markdown
 
 from db.hmas import PastWin, get_hma_ballots, get_hma_final_nominees, get_nominee_credits
 from utils.ballots import Tally, count_ballots
+from utils.history import best_year, count_of, find_name, matching_names
 from utils.songs import artist_key
 
 # How hma_winners.tiebreak records a tie that needed another vote
@@ -40,24 +41,14 @@ def find_award(wins: list[PastWin], value: str) -> str | None:
 
 def matching_artists(wins: list[PastWin], typed: str) -> list[str]:
     """The artists with a win whose name contains what was typed (or is another name for it), most wins first."""
-    counts = Counter(artist for win in wins for artist in _counts_for(win))
-    typed, key = typed.strip().casefold(), artist_key(typed.strip())
-    return [name for name, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
-            if typed in name.casefold() or key == artist_key(name)]
+    return matching_names(Counter(artist for win in wins for artist in _counts_for(win)), typed)
 
 
 def find_artist(wins: list[PastWin], value: str) -> str | None:
-    """
-    The artist as the results spell them, or None if they were never a finalist. An exact match comes first
-    (two artists can differ only in capitals), then any spelling or nickname, taking whoever has the most wins.
-    """
-    value = value.strip()
-    names = matching_artists(wins, "")
-    names += [name for credit in get_nominee_credits()
-              for name in (*credit.artists.credited, *credit.artists.related)]
-    if value in names:
-        return value
-    return next((name for name in names if artist_key(name) == artist_key(value)), None)
+    """The artist as the results spell them (whoever has the most wins first), or None if never a finalist."""
+    finalists = [name for credit in get_nominee_credits()
+                 for name in (*credit.artists.credited, *credit.artists.related)]
+    return find_name(matching_artists(wins, "") + finalists, value)
 
 
 def _counts_for(win: PastWin) -> set[str]:
@@ -66,10 +57,6 @@ def _counts_for(win: PastWin) -> set[str]:
 
 def _award_order(win: PastWin) -> tuple[int, str]:
     return win.family_order, win.award.casefold()
-
-
-def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def _by_award(wins: Iterable[PastWin]) -> list[tuple[PastWin, str]]:
@@ -156,13 +143,10 @@ def artist_history(wins: list[PastWin], artist: str) -> list[str]:
     if not won:
         return []
     families = Counter(win.family for win in won)
-    lines = [f"🏆 **{_count(len(won), 'win')}**: "
+    lines = [f"🏆 **{count_of(len(won), 'win')}**: "
              + ", ".join(f"{count} {family}" for family, count in families.items())]
-    by_year = Counter(win.year for win in won)
-    most = max(by_year.values())
-    if len(by_year) > 1 and most > 1:
-        best = [str(year) for year in sorted(by_year) if by_year[year] == most]
-        lines.append(f"📈 Best year: {', '.join(best)} ({_count(most, 'win')}{' each' if len(best) > 1 else ''})")
+    best = best_year((win.year for win in won), "win")
+    lines += [best] if best else []
     for year in years_of(won):
         lines += ["", f"__**{year}**__", *artist_year(won, artist, year)]
     return lines

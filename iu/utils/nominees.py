@@ -1,5 +1,6 @@
 """
-Who an HMA nominee counts for, read from how the admin writes it in /hma-set-nominees.
+Who an HMA nominee or a Top 100 song counts for, read from how the admin writes it in /hma-set-nominees
+and in the file for /top-100-set.
 
 - **Credited**: every artist named before " - ", separated by "&", ",", "ft.", "feat.", " x " or "+", and a
   guest in the title, "(feat. X)".
@@ -19,7 +20,7 @@ from utils.songs import artist_key
 SUB_UNIT_CATEGORY = "best_subunit"
 
 # Only a small x separates artists: Tomorrow X Together is one group
-_SEPARATORS = re.compile(r"\s+(?i:ft|feat)\.?\s+|\s+&\s+|,\s+|\s+x\s+|\+(?=\S)")
+_SEPARATORS = re.compile(r"\s+(?i:ft|feat)\.?\s+|\s+&\s+|,\s+(?:&\s+)?|\s+x\s+|\+(?=\S)")
 _GUEST_NOTE = re.compile(r"^(?:ft|feat)\.?\s+(?P<guests>.+)$", re.IGNORECASE)
 _TITLE_GUESTS = re.compile(r"[(\[](?:ft|feat)\.?\s+(?P<guests>[^)\]]+)[)\]]|\s(?:ft|feat)\.?\s+(?P<rest>.+)$",
                            re.IGNORECASE)
@@ -62,9 +63,8 @@ def _names(text: str, units: Collection[str]) -> list[str]:
     return [name.strip() for name in _SEPARATORS.split(text) if name.strip()]
 
 
-def parse_nominee(nominee: str, category_id: str, units: Collection[str] = ()) -> NomineeArtists:
-    """Who the nominee counts for. `units` are the keys (utils/songs.artist_key) of acts with a joint name."""
-    act, title = _split_act(" ".join(nominee.split()))
+def _read_brackets(act: str, units: Collection[str]) -> tuple[str, list[str], list[str]]:
+    """(the act without its brackets, the guests in them, the groups in them)."""
     guests, related = [], []
     for start, end in reversed(_brackets(act)):
         note = act[start + 2:end - 1].strip()
@@ -74,13 +74,26 @@ def parse_nominee(nominee: str, category_id: str, units: Collection[str] = ()) -
             guests = _names(guest["guests"], units) + guests
         else:
             related = [group.strip() for group in note.split(",") if group.strip()] + related
+    return act, guests, related
 
-    if category_id == SUB_UNIT_CATEGORY:
-        # One act, whatever its name looks like. "Red Velvet - Irene & Seulgi" names the group first.
-        credited = [title or act]
-        related += [act] if title else []
-    else:
-        credited = _names(act, units)
-        for match in _TITLE_GUESTS.finditer(title):
-            guests += _names((match["guests"] or match["rest"]).strip(), units)
-    return NomineeArtists(tuple(dict.fromkeys(credited + guests)), tuple(dict.fromkeys(related)))
+
+def _unique(credited: list[str], related: list[str]) -> NomineeArtists:
+    return NomineeArtists(tuple(dict.fromkeys(credited)), tuple(dict.fromkeys(related)))
+
+
+def parse_song_artists(act: str, title: str, units: Collection[str] = ()) -> NomineeArtists:
+    """Who a song counts for. `units` are the keys (utils/songs.artist_key) of acts with a joint name."""
+    act, guests, related = _read_brackets(act, units)
+    for match in _TITLE_GUESTS.finditer(title):
+        guests += _names((match["guests"] or match["rest"]).strip(), units)
+    return _unique(_names(act, units) + guests, related)
+
+
+def parse_nominee(nominee: str, category_id: str, units: Collection[str] = ()) -> NomineeArtists:
+    """Who the nominee counts for. `units` are as in parse_song_artists."""
+    act, title = _split_act(" ".join(nominee.split()))
+    if category_id != SUB_UNIT_CATEGORY:
+        return parse_song_artists(act, title, units)
+    # One act, whatever its name looks like. "Red Velvet - Irene & Seulgi" names the group first.
+    act, guests, related = _read_brackets(act, units)
+    return _unique([title or act] + guests, related + ([act] if title else []))

@@ -57,3 +57,8 @@ def test_a_sub_unit_is_one_act(nominee, unit, group):
     artists = parse_nominee(nominee, "best_subunit")
 
     assert (artists.credited, artists.related) == ((unit,), group)
+
+
+def test_a_comma_before_the_last_artist_is_not_part_of_their_name():
+    assert parse_nominee("Daesung, G-Dragon, & Taeyang - Home Sweet Home", "best_collab").credited == (
+        "Daesung", "G-Dragon", "Taeyang")

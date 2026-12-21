@@ -318,6 +318,33 @@ both Gaeul and IVE.
 | `/hma-artist artist` | Everyone | Everything an artist has won, by year, with totals and their best year |
 | `/hma-artist-year artist year` | Everyone | What an artist won in one year |
 
+### The Top 100
+
+The server's 100 top songs of each year, from everyone's Top 25 lists. Anyone can look them up, and the replies are
+posted for everyone to see. A year appears once an admin has uploaded its final ranking, so upload it after the
+video is out. Songs by members and sub-units count for their group too.
+
+| Command | Who | Description |
+| --- | --- | --- |
+| `/top-100 year [places]` | Everyone | The year's top 25 songs with their points, or places 26-50, 51-75, 76-100 or all of them |
+| `/top-100-artist artist` | Everyone | An artist's songs in every year's Top 100, with their total, highest place and best year |
+| `/top-100-artists [year]` | Everyone | The 25 artists with the most Top 100 songs, of all time or in one year |
+| `/top-100-number-ones` | Everyone | Every year's #1 song |
+| `/top-100-set year file` | Admin | Saves a year's final Top 100 from a text file, instead of any saved before for that year |
+
+The Top 100 report writes the file for `/top-100-set` (see [stats/README.md](stats/README.md)). It has one song per
+line, in order, and the points can be left out:
+
+```text
+25. Blackpink // Go | 42
+26. Dayoung (WJSN) // What's a girl to do | 40
+```
+
+Put a member's or sub-unit's group in brackets, with the same rules as for
+[HMA nominees](#writing-hma-nominees). IU's reply attaches who each song counts for and points out new artists, new
+groups, and anyone who had a group before but not this time. If a line can't be read, nothing is saved. To fix
+something, upload the whole file again.
+
 ## Secret polls
 
 A vote whose result only the admin who started it sees, for things like a tiebreaker revealed later

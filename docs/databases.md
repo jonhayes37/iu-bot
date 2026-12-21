@@ -18,7 +18,7 @@ example `/mnt/user/appdata/iu-bot`).
 | `lists.db` | List events and members' submissions | `list_events`, `list_submissions` |
 | `releases.db` | Links posted in `#new-releases` and the yearly playlists | `new_releases`, `youtube_playlists` |
 | `roles.db` | The self-assign roles, their aliases and the `#roles` messages | `role_categories`, `assignable_roles`, `role_aliases`, `display_messages` |
-| `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics) | `eoy_top_songs`, `eoy_list_songs` |
+| `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics). Also each year's final Top 100 and who its songs count for | `eoy_top_songs`, `eoy_list_songs`, `eoy_top_100`, `eoy_top_100_artists` |
 | `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
 | `hmas.db` | HallyU Music Awards categories (retired ones too, inactive), nominations, finalists, votes, winners and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_winners`, `hma_nominee_artists`, `hma_category_suggestions` |
 | `biases.db` | Members' bias cards | `ultimate_biases`, `artist_biases` |
