@@ -75,31 +75,26 @@ async def _find_artist(interaction: discord.Interaction, wins: list[PastWin], ar
     return found
 
 
-async def _find_year(interaction: discord.Interaction, wins: list[PastWin], year: int | None,
-                     what: str = "HMA") -> int | None:
-    """The year asked for (the latest if none was), or None after telling the user it has no results."""
+async def _has_results(interaction: discord.Interaction, wins: list[PastWin], year: int, what: str = "HMA") -> bool:
+    """Whether any of the wins are from that year. If none are, the user is told which years there are."""
     years = years_of(wins)
-    if not years:
-        await _refuse(interaction, NO_RESULTS_YET)
-        return None
-    if year is None or year in years:
-        return year or years[0]
+    if year in years:
+        return True
     await _refuse(interaction, f"There are no {what} results for {year}. "
-                               f"There are for: {', '.join(map(str, years))}.")
-    return None
+                               f"There are for: {', '.join(map(str, years))}." if years else NO_RESULTS_YET)
+    return False
 
 
 @app_commands.command(name='hma-results', description="See the full results for an award in a given year")
 @app_commands.describe(award="The award (start typing its name)", year="The awards year")
 @app_commands.autocomplete(award=award_autocomplete, year=year_autocomplete)
-async def hma_results(interaction: discord.Interaction, award: Name, year: int | None = None):
+async def hma_results(interaction: discord.Interaction, award: Name, year: int):
     wins = get_past_wins()
     category_id = await _find_award(interaction, wins, award)
     if category_id is None:
         return
     given = [win for win in wins if win.category_id == category_id]
-    year = await _find_year(interaction, given, year, given[0].award)
-    if year is None:
+    if not await _has_results(interaction, given, year, given[0].award):
         return
     await _show(interaction, f"{year} {given[0].award}", award_results(wins, category_id, year))
 
@@ -107,10 +102,9 @@ async def hma_results(interaction: discord.Interaction, award: Name, year: int |
 @app_commands.command(name='hma-winners', description="See every HMA winner from one year")
 @app_commands.describe(year="The awards year")
 @app_commands.autocomplete(year=year_autocomplete)
-async def hma_winners(interaction: discord.Interaction, year: int | None = None):
+async def hma_winners(interaction: discord.Interaction, year: int):
     wins = get_past_wins()
-    year = await _find_year(interaction, wins, year)
-    if year is None:
+    if not await _has_results(interaction, wins, year):
         return
     await _show(interaction, f"{year} HallyU Music Awards winners", year_winners(wins, year))
 
@@ -142,12 +136,11 @@ async def hma_artist(interaction: discord.Interaction, artist: Name):
 @app_commands.describe(artist="The artist (start typing their name)",
                        year="The awards year")
 @app_commands.autocomplete(artist=artist_autocomplete, year=year_autocomplete)
-async def hma_artist_year(interaction: discord.Interaction, artist: Name, year: int | None = None):
+async def hma_artist_year(interaction: discord.Interaction, artist: Name, year: int):
     wins = get_past_wins()
     name = await _find_artist(interaction, wins, artist)
     if name is None:
         return
-    year = await _find_year(interaction, wins, year)
-    if year is None:
+    if not await _has_results(interaction, wins, year):
         return
     await _show(interaction, f"{name} at the {year} HMAs", artist_year(wins, name, year) or ["No wins this year."])

@@ -312,13 +312,11 @@ both Gaeul and IVE.
 
 | Command | Who | Description |
 | --- | --- | --- |
-| `/hma-results award [year]` | Everyone | Every nominee for one award in one year with their points, winner first, and how a tie on points was decided |
-| `/hma-winners [year]` | Everyone | The winner of every award in one year |
+| `/hma-results award year` | Everyone | Every nominee for one award in one year with their points, winner first, and how a tie on points was decided |
+| `/hma-winners year` | Everyone | The winner of every award in one year |
 | `/hma-award-history award` | Everyone | Who won one award each year |
 | `/hma-artist artist` | Everyone | Everything an artist has won, by year, with totals and their best year |
-| `/hma-artist-year artist [year]` | Everyone | What an artist won in one year |
-
-Without a `year`, each one shows the latest.
+| `/hma-artist-year artist year` | Everyone | What an artist won in one year |
 
 ## Secret polls
 
