@@ -186,6 +186,9 @@ async def add_hma_category(interaction: discord.Interaction, category_id: str,
             "❌ A category ID can only use lowercase letters, numbers and `_`, up to 30 characters "
             "(for example `best_ost`).", ephemeral=True)
         return
+    if not name:
+        await interaction.response.send_message("❌ The category's name can't be blank.", ephemeral=True)
+        return
 
     result = add_category(category_id, family.value, name)
     forget_categories()

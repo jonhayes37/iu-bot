@@ -18,6 +18,11 @@ from ui.bracket_renderer import generate_bracket_image
 
 logger = logging.getLogger('iu-bot')
 
+# Posting a round takes a while (one message per match), and until it is done the round looks like one whose
+# polls failed to post. /new-tournament and the loop take turns, so neither posts the other's polls again.
+ROUND_POSTING_LOCK = asyncio.Lock()
+
+
 async def post_round_polls(channel: discord.TextChannel, tournament_id: str, round_num: int, days_per_round: int):
     """
     Iterates through unpolled matches, creates native Discord polls, and updates the database.
@@ -83,7 +88,8 @@ async def tournament_resolution_loop(client: discord.Client, guild_id: int):
             logger.debug("No active tournament found, skipping round completion check.")
             return
 
-    await check_round_completion(tournaments_channel, t_id, get_tournament_days(t_id))
+    async with ROUND_POSTING_LOCK:
+        await check_round_completion(tournaments_channel, t_id, get_tournament_days(t_id))
 
 async def _process_expired_matches(tournaments_channel, expired_matches):
     for match in expired_matches:

@@ -103,7 +103,7 @@ All Listen Game commands work in `#listen-game`.
 2. **Start.** The GM runs `/listen-game-start`. IU randomises the turn order and posts and pins it.
 3. **Ruleset.** The current listener runs `/listen-game-post-ruleset` to write their ruleset. It
    can be edited while submissions are still open; IU announces any change.
-4. **Submissions.** Players run `/listen-game-submit-song url` with a YouTube link. You can
+4. **Submissions.** Players run `/listen-game-submit-song url` with a YouTube link (Shorts work too). You can
    resubmit to swap your song. A video someone else has already submitted this round is rejected,
    and the listener doesn't submit. IU adds each song to that round's YouTube playlist (creating
    it automatically) and keeps a live "submissions so far" counter in the channel. The GM is
@@ -140,15 +140,15 @@ and the listener is told.
 
 | Command | Description |
 | --- | --- |
-| `/listen-game-create substitute_gm [max_round_days]` | Open a new game for registration |
+| `/listen-game-create substitute_gm [max_round_days]` | Open a new game for registration. `max_round_days` (1 to 14) closes a round automatically after that many days |
 | `/listen-game-start` | Close registration and start the game |
 | `/listen-game-gm-approve-playlist` | Approve the playlist once everyone has submitted and send it to the listener |
 | `/listen-game-gm-reject-song player reason` | Remove a player's submission and DM them the reason |
 | `/listen-game-gm-force-start-round skipped_users` | Move to ranking without waiting for late players. You must mention exactly the players who haven't submitted |
 | `/listen-game-gm-force-submit player url` | Submit a song on a player's behalf, skipping the usual checks |
 | `/listen-game-gm-sync-playlist` | Add any submitted songs that are missing from the YouTube playlist (for example after a YouTube quota limit) |
-| `/listen-game-gm-skip-turn player reason` | Skip the current listener's turn |
-| `/listen-game-gm-remove-player player reason` | Remove a player from the game (not the current listener; skip their turn first) |
+| `/listen-game-gm-skip-turn player reason` | Skip the current listener's turn, even if they have left the server |
+| `/listen-game-gm-remove-player player reason` | Remove a player from the game (not the current listener; skip their turn first). Works for someone who has left the server |
 | `/listen-game-gm-swap-players player1 player2` | Swap the turn order of two players who haven't been listener yet |
 
 ## Lists
@@ -165,15 +165,16 @@ form `Artist // Song`, with an optional YouTube link:
 ```
 
 Numbering is optional and IU tidies up the formatting. You must enter exactly the number of entries
-the event asks for. If something's wrong, IU explains and sends your text back as a file so you
-don't lose it. Click the button again any time before the event closes to edit your list.
+the event asks for. If something's wrong, IU explains and gives you a **Fix my list** button that
+reopens the form with what you typed (it's attached as a file too). Click the button on the
+announcement again any time before the event closes to edit your list.
 
 For "What Are You Listening To" events, you can add one bonus entry by owning the **What Are You
 Listening To Bonus Pick** perk (`WAYLT`) from the Merch Booth, which is used up when you submit the extra pick.
 
 | Command | Who | Description |
 | --- | --- | --- |
-| `/create-list-event event_id event_name [expected_count] [placeholder]` | Admin | Posts the announcement with a **Submit Your List** button in the current channel. The event ID can use letters, numbers, `-` and `_`; the name and the placeholder are up to 100 characters (Discord's limit for the form's placeholder) |
+| `/create-list-event event_id event_name [expected_count] [placeholder]` | Admin | Posts the announcement with a **Submit Your List** button in the current channel. The event ID can use letters, numbers, `-` and `_`; the name and the placeholder are up to 100 characters (Discord's limit for the form's placeholder). Leave `expected_count` out (or 0) to accept lists of any length |
 | `/close-list-event event_id` | Admin | Closes the event and disables its button |
 | `/export-lists event_id` | Admin | Uploads two text files: the cleaned lists, and a reference sheet of every entry's link with its start time |
 
@@ -208,9 +209,10 @@ December 1, voting, exports) still count for that year: everything posted or run
 ### Phase 1: Nominations and suggestions
 
 - **The nominations hub.** Admins post one hub with three buttons: a member's ranked **Top 25 Songs**
-  of the year (plus 3 honourable mentions, in the same `Artist // Song` format as [Lists](#lists)),
-  their **HMA Nominations**, and their **Hall of Fame** nominations. The Hall of Fame form lists
-  everyone already inducted, by year, so they aren't nominated again.
+  of the year (plus 3 honourable mentions, in the same `Artist // Song` format as [Lists](#lists);
+  a song can only be on them once, and a refused list comes back with a **Fix my lists** button), their
+  **HMA Nominations**, and their **Hall of Fame** nominations. The Hall of Fame form lists everyone
+  already inducted, by year, so they aren't nominated again.
 - **HallyU Music Awards (HMAs).** The HMA button opens a private menu of pages. Each award family
   (**Daesang**, **Bonsang**, **Fun**) has its own pages of up to 5 categories, in alphabetical order (the
   17 Bonsangs make pages of 5, 5, 5 and 2). A page is a form with a box per category, where members type

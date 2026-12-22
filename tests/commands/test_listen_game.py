@@ -11,7 +11,7 @@ from db.listen_game import (
     set_round_theme_db, update_round_ruleset_message_db, update_round_status_message_db, upsert_submission_db
 )
 from services.listen_game import YOUTUBE_QUOTA_USED_UP, YOUTUBE_UNAVAILABLE
-from services.listen_game_playlist import PlaylistOutcome
+from services.listen_game_playlist import PlaylistOutcome, PlaylistResult, old_song_left_note
 from services.youtube import QuotaExceededError, YouTubeUnavailableError
 from testsupport.listen_game import reveal_ready_round, start_game
 from ui.listen_game import ListenGameRankingView, SetThemeModal
@@ -136,7 +136,7 @@ class _SubmitSongSetup:
     def _youtube(self, monkeypatch):
         calls = mock.Mock()
         calls.title.return_value = "IU - Good Day"
-        calls.put.return_value = (PlaylistOutcome.ADDED, "PLround")
+        calls.put.return_value = PlaylistResult(PlaylistOutcome.ADDED, "PLround")
         monkeypatch.setattr("commands.listen_game.get_video_title", calls.title)
         monkeypatch.setattr("commands.listen_game.put_song_in_round_playlist", calls.put)
         return calls
@@ -254,6 +254,17 @@ class TestSubmitSong(_SubmitSongSetup):
         assert youtube.put.call_args.args[3] == "oldvideo123"
         assert _reply(interaction) == "🔄 **Updated!** Your submission has been swapped to `IU - Good Day`."
         assert get_user_submission_db(round_id, 102).video_id == VIDEO
+        assert "couldn't be taken out" not in listen_server.dms(1)[0]
+
+    async def test_the_gm_is_told_when_the_old_song_is_still_in_the_playlist(self, listen_server, youtube):
+        _, round_id = self._open_round()
+        upsert_submission_db(round_id, 102, "oldvideo123", "Old Song")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.ADDED, "PLround", old_song_left=True)
+
+        await submit_song.callback(listen_server.interaction(102), URL)
+
+        assert listen_server.dms(1)[0].endswith(old_song_left_note("Old Song"))
+        assert get_user_submission_db(round_id, 102).video_id == VIDEO
 
     async def test_the_substitute_gm_is_told_when_the_gm_is_the_listener(self, listen_server):
         game_id = start_game((1, 102, 103))                 # the GM (1) is listening
@@ -299,7 +310,7 @@ class TestSubmitSong(_SubmitSongSetup):
 
     async def test_a_playlist_that_cannot_be_made(self, listen_server, youtube):
         _, round_id = self._open_round()
-        youtube.put.return_value = (PlaylistOutcome.CREATE_FAILED, None)
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.CREATE_FAILED, None)
         interaction = listen_server.interaction(102)
 
         await submit_song.callback(interaction, URL)
@@ -309,7 +320,7 @@ class TestSubmitSong(_SubmitSongSetup):
 
     async def test_a_song_youtube_will_not_take(self, listen_server, youtube):
         _, round_id = self._open_round()
-        youtube.put.return_value = (PlaylistOutcome.ADD_FAILED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.ADD_FAILED, "PLround")
         interaction = listen_server.interaction(102)
 
         await submit_song.callback(interaction, URL)
@@ -335,7 +346,7 @@ class TestSubmitSongWhenYouTubeIsOverQuota(_SubmitSongSetup):
 
     async def test_running_out_of_quota_keeps_the_song_and_tells_the_player_and_the_gm(self, listen_server, youtube):
         _, round_id = self._open_round()
-        youtube.put.return_value = (PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
         interaction = listen_server.interaction(102)
 
         await submit_song.callback(interaction, URL)
@@ -353,7 +364,7 @@ class TestSubmitSongWhenYouTubeIsOverQuota(_SubmitSongSetup):
         _, round_id = self._open_round()
         upsert_submission_db(round_id, 103, "vidC", "Song C")
         update_round_status_message_db(round_id, 9001)
-        youtube.put.return_value = (PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
         interaction = listen_server.interaction(102)
 
         await submit_song.callback(interaction, URL)
@@ -392,7 +403,7 @@ class TestSubmitSongWhenYouTubeCannotBeReached(_SubmitSongSetup):
 
     async def test_losing_youtube_while_adding_to_the_playlist_saves_nothing(self, listen_server, youtube):
         _, round_id = self._open_round()
-        youtube.put.return_value = (PlaylistOutcome.YOUTUBE_UNAVAILABLE, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.YOUTUBE_UNAVAILABLE, "PLround")
         interaction = listen_server.interaction(102)
 
         await submit_song.callback(interaction, URL)

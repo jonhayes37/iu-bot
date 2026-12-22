@@ -3,7 +3,7 @@
 import pytest
 
 from db.listen_game import Standing
-from utils.strings import generate_leaderboard_text, get_ordinal
+from utils.strings import generate_leaderboard_text, get_ordinal, split_message
 
 
 @pytest.mark.parametrize("number, expected", [
@@ -49,3 +49,13 @@ def test_empty_leaderboard_is_just_the_header():
 
     assert text.endswith("Here are the final standings:\n\n")
     assert "<@" not in text
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("short", ["short"]),
+    ("aaaa\nbbbb", ["aaaa\nbbbb"]),                     # exactly the limit
+    ("aaaa\nbbbb\ncc", ["aaaa\nbbbb", "cc"]),           # cut between lines, never inside one
+    ("aa\n\nbb\ncccccc\ndd", ["aa\n\nbb", "cccccc\ndd"]),
+])
+def test_split_message(text, expected):
+    assert split_message(text, limit=9) == expected

@@ -11,6 +11,17 @@ def get_ordinal(n: int) -> str:
         return f"{n}th"
     return f"{n}{['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'][n % 10]}"
 
+def split_message(text: str, limit: int = 2000) -> list[str]:
+    """Splits text between lines into messages of at most `limit` characters (Discord's maximum by default)."""
+    messages = [""]
+    for line in text.split("\n"):
+        longer = f"{messages[-1]}\n{line}" if messages[-1] else line
+        if len(longer) <= limit:
+            messages[-1] = longer
+        else:
+            messages.append(line)
+    return messages
+
 def generate_leaderboard_text(leaderboard: list["Standing"]) -> str:
     """Formats the leaderboard data into a clean Discord message string."""
     board_text = "🏆 **Listen Game - Final Leaderboard** 🏆\n"

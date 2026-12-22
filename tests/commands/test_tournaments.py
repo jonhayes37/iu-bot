@@ -1,5 +1,6 @@
 """Tests for commands/tournaments.py"""
 
+import asyncio
 import io
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -12,6 +13,7 @@ from commands.tournaments import (
 )
 from config import Channel, Database
 from db.tournaments import create_tournament, get_expired_unresolved_matches
+from tasks.tournaments import tournament_resolution_loop
 from testsupport import fakes
 
 NOW = datetime(2026, 3, 17, 12, 0, 0, tzinfo=timezone.utc)
@@ -233,3 +235,32 @@ class TestForceCloseRound:
         await force_close_round.callback(admin, "x")
 
         admin.response.defer.assert_awaited_once_with(ephemeral=True)
+
+
+class TestTheLoopRunningWhileATournamentIsPosted:
+    """The background loop waits for /new-tournament, so it never takes round 1 for polls that failed to post."""
+
+    async def test_every_poll_is_posted_once(self, admin, make_client, monkeypatch, query):
+        lock = asyncio.Lock()               # a lock that has been waited on belongs to that test's event loop
+        monkeypatch.setattr("commands.tournaments.ROUND_POSTING_LOCK", lock)
+        monkeypatch.setattr("tasks.tournaments.ROUND_POSTING_LOCK", lock)
+        channel = admin.guild.text_channels[1]
+        post = channel.send.side_effect
+        ticks = []
+
+        async def send_with_a_tick_after_the_first_poll(content=None, **kwargs):
+            message = await post(content, **kwargs)
+            if "poll" in kwargs and not ticks:
+                ticks.append(asyncio.create_task(
+                    tournament_resolution_loop.coro(make_client(guild=admin.guild), admin.guild.id)))
+            await asyncio.sleep(0)          # lets the loop run between two polls
+            return message
+
+        channel.send.side_effect = send_with_a_tick_after_the_first_poll
+
+        await new_tournament.callback(admin, "T", "d", " | ".join(f"Song {i}" for i in range(16)))
+        await asyncio.gather(*ticks)
+
+        assert len(ticks) == 1 and len(_polls(admin)) == 8
+        saved = query(Database.TOURNAMENTS, "SELECT message_id FROM tournament_matches WHERE round_num = 1")
+        assert len({row["message_id"] for row in saved}) == 8

@@ -79,3 +79,21 @@ def title_key(title: str) -> str:
     """The same for every spelling of a song title. Bracketed notes such as "(Eng. Ver.)" are ignored."""
     title = without_guests(title).replace("&", " and ")
     return _key(_NOTE.sub("", title)) or _key(title) or title
+
+
+def find_repeats(lists: dict[str, str]) -> list[tuple[str, list[str]]]:
+    """
+    The songs that appear more than once across a member's cleaned lists, given by name:
+    each song as first typed, and its places ("Top 25 #4"). Capitals, punctuation, guest credits and artist
+    nicknames don't matter, but a bracketed note does: "Eleven (Eng. Ver.)" is a different pick from "Eleven".
+    """
+    songs: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    for list_name, text in lists.items():
+        for position, line in enumerate(text.splitlines(), start=1):
+            artist, title = split_song(line)
+            if not title:           # a line that was only a link
+                continue
+            key = (artist_key(artist) if artist else "", _key(title.replace("&", " and ")) or title)
+            _, places = songs.setdefault(key, (_LIST_MARKER.sub("", line), []))
+            places.append(f"{list_name} #{position}")
+    return [(song, places) for song, places in songs.values() if len(places) > 1]

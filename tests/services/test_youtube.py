@@ -36,6 +36,10 @@ class TestExtractVideoId:
         f"https://youtu.be/{VIDEO}?t=42",
         f"https://www.youtube.com/embed/{VIDEO}",
         f"https://www.youtube.com/v/{VIDEO}",
+        f"https://www.youtube.com/shorts/{VIDEO}",
+        f"https://youtube.com/shorts/{VIDEO}?si=abcdef",
+        f"https://m.youtube.com/shorts/{VIDEO}",
+        f"https://www.youtube.com/live/{VIDEO}?feature=share",
         f"https://www.youtube.com/watch?feature=share&v={VIDEO}&list=PLabc",
         f"<https://youtu.be/{VIDEO}>",
         f"Check this out https://youtu.be/{VIDEO} it is great",
@@ -56,6 +60,7 @@ class TestExtractVideoId:
         "https://youtu.be/tooshort",
         "https://www.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxx",
         "https://www.youtube.com/",
+        "https://www.youtube.com/shorts/",
     ])
     def test_things_that_are_not_a_video_link(self, text):
         assert extract_video_id(text) is None

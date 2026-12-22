@@ -6,6 +6,7 @@ from config import admin_user_id
 from db.lists import SaveOutcome, get_event_details, save_submission, get_user_submission
 from db.merch import check_user_owns_item
 from ui.base import SafeModal, report_interaction_error, reports_errors
+from ui.fix_list import FixListView
 from utils.discord_files import text_file
 from utils.validation import sanitize_list
 
@@ -13,6 +14,10 @@ logger = logging.getLogger('iu-bot')
 
 # Discord refuses to open a form whose placeholder is longer than this
 MAX_PLACEHOLDER_LENGTH = 100
+LIST_IS_SAFE = (
+    "Don't worry, your list isn't lost! Click **Fix my list** to reopen the form with everything you typed. "
+    "It's also attached as `your_list.txt`, in case the button stops working."
+)
 
 class DynamicListModal(SafeModal):
     """
@@ -47,10 +52,10 @@ class DynamicListModal(SafeModal):
         # Pre-parse lines to see if they are trying to use the extra slot perk
         lines = [line.strip() for line in raw_list.split('\n') if line.strip()]
 
-        # Figure out how many lines they had before editing
-        previous_lines = []
-        if self.submission_text.default:
-            previous_lines = [line.strip() for line in self.submission_text.default.split('\n') if line.strip()]
+        # Figure out how many lines they had before editing. This is read from their saved list, not from what
+        # the form was filled in with: that can be a refused list, which hasn't paid for an extra slot
+        previous_list = get_user_submission(self.event_id, interaction.user.id) or ""
+        previous_lines = [line.strip() for line in previous_list.split('\n') if line.strip()]
 
         target_count = self.expected_count
         needs_burn = False
@@ -72,24 +77,16 @@ class DynamicListModal(SafeModal):
                         f"You submitted {self.expected_count + 1} items, but this event only allows "
                         f"{self.expected_count}.\n\nTo unlock an extra slot, you need to purchase "
                         "the **What Are You Listening To Bonus Pick** (`WAYLT`) item from the Merch Booth! "
-                        "Don't worry, your list isn't lost. It's attached as `your_list.txt`."
+                        f"{LIST_IS_SAFE}"
                     )
-                    await interaction.response.send_message(
-                        fail_msg, file=text_file(raw_list, "your_list.txt"), ephemeral=True)
+                    await self._hand_back(interaction, fail_msg)
                     return
 
         # Validation with the dynamically adjusted target_count
         is_valid, error_msg, clean_text, urls = sanitize_list(raw_list, target_count)
         if not is_valid:
             # Echo their submission so they don't lose it
-            fail_msg = (
-                f"❌ **Submission Failed** ❌\n{error_msg}\n\n"
-                "Don't worry, your list isn't lost! It's attached as `your_list.txt`. "
-                "Copy your text from it, make sure you have the correct number of items, "
-                "and click the submit button again!"
-            )
-            await interaction.response.send_message(
-                fail_msg, file=text_file(raw_list, "your_list.txt"), ephemeral=True)
+            await self._hand_back(interaction, f"❌ **Submission Failed** ❌\n{error_msg}\n\n{LIST_IS_SAFE}")
             return
 
         user_id = interaction.user.id
@@ -99,10 +96,9 @@ class DynamicListModal(SafeModal):
         outcome = save_submission(self.event_id, user_id, username, raw_list, clean_text, urls,
                                   use_item="WAYLT" if needs_burn else None)
         if outcome is SaveOutcome.ITEM_MISSING:
-            await interaction.response.send_message(
-                "❌ **Missing Item** ❌\nYour WAYLT bonus pick is no longer in your inventory, so nothing was saved. "
-                "Your list is attached as `your_list.txt`.",
-                file=text_file(raw_list, "your_list.txt"), ephemeral=True)
+            await self._hand_back(
+                interaction, "❌ **Missing Item** ❌\nYour WAYLT bonus pick is no longer in your inventory, so nothing "
+                f"was saved. {LIST_IS_SAFE}")
             return
 
         msg = (
@@ -126,6 +122,16 @@ class DynamicListModal(SafeModal):
                            admin_user_id())
         except discord.HTTPException as ex:
             logger.error("Failed to send admin notification DM: %s", ex)
+
+    async def _hand_back(self, interaction: discord.Interaction, text: str):
+        """Refuses the list, with a button to reopen the form as they left it and the text attached as a backup."""
+        raw_list = self.submission_text.value
+
+        async def reopen(click: discord.Interaction):
+            await handle_list_button_click(click, self.event_id, typed_text=raw_list)
+
+        await interaction.response.send_message(
+            text, file=text_file(raw_list, "your_list.txt"), view=FixListView("Fix my list", reopen), ephemeral=True)
 
     # pylint: disable=arguments-differ
     async def on_error(self, interaction: discord.Interaction, error: Exception):
@@ -163,8 +169,11 @@ class SubmitListButton(discord.ui.DynamicItem[discord.ui.Button],
         await handle_list_button_click(interaction, self.event_id)
 
 
-async def handle_list_button_click(interaction: discord.Interaction, event_id: str):
-    """Triggered when a user clicks the 'Submit' button on an announcement."""
+async def handle_list_button_click(interaction: discord.Interaction, event_id: str, typed_text: str | None = None):
+    """
+    Opens an event's form when a user clicks the 'Submit' button on an announcement, filled in with the list
+    they saved before, or with typed_text when they are fixing a list that was refused.
+    """
     event_details = get_event_details(event_id)
 
     if not event_details:
@@ -175,14 +184,12 @@ async def handle_list_button_click(interaction: discord.Interaction, event_id: s
         await interaction.response.send_message("Submissions for this event are officially closed!", ephemeral=True)
         return
 
-    # Check if they have submitted before so we can pre-fill the form
-    previous_text = get_user_submission(event_id, interaction.user.id)
     modal = DynamicListModal(
         event_id=event_id,
         event_name=event_details.get("event_name", "Submit List"),
         expected_count=event_details.get("expected_count", 0),
         placeholder_format=event_details.get("placeholder_text", "1. Artist // Song"),
-        default_text=previous_text
+        default_text=typed_text or get_user_submission(event_id, interaction.user.id)
     )
 
     await interaction.response.send_modal(modal)

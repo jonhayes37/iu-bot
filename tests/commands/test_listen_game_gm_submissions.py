@@ -18,7 +18,7 @@ from db.listen_game import (
     upsert_submission_db
 )
 from services.listen_game import YOUTUBE_QUOTA_USED_UP
-from services.listen_game_playlist import PlaylistOutcome
+from services.listen_game_playlist import PlaylistOutcome, PlaylistResult, old_song_left_note
 from services.youtube import QuotaExceededError, YouTubeUnavailableError
 from testsupport.listen_game import GM, start_game, submitting_round
 
@@ -294,7 +294,7 @@ class TestForceSubmit:
     def _youtube(self, monkeypatch):
         calls = mock.Mock()
         calls.title.return_value = "Forced Song"
-        calls.put.return_value = (PlaylistOutcome.ADDED, "PLround")
+        calls.put.return_value = PlaylistResult(PlaylistOutcome.ADDED, "PLround")
         monkeypatch.setattr("commands.listen_game_gm.get_video_title", calls.title)
         monkeypatch.setattr("commands.listen_game_gm.put_song_in_round_playlist", calls.put)
         return calls
@@ -357,7 +357,7 @@ class TestForceSubmit:
 
     async def test_losing_youtube_while_adding_to_the_playlist_saves_nothing(self, listen_server, youtube):
         _, round_id = submitting_round()
-        youtube.put.return_value = (PlaylistOutcome.YOUTUBE_UNAVAILABLE, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.YOUTUBE_UNAVAILABLE, "PLround")
         interaction = listen_server.interaction(1)
 
         await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)
@@ -389,6 +389,16 @@ class TestForceSubmit:
         assert _last_reply(interaction) == \
             "🔄 **Updated!** Swapped submission to `Forced Song` for Member 102. Player was DMed."
 
+    async def test_an_old_song_still_in_the_playlist_is_flagged(self, listen_server, youtube):
+        _, round_id = submitting_round()
+        upsert_submission_db(round_id, 102, "oldvideo123", "Old Song")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.ADDED, "PLround", old_song_left=True)
+        interaction = listen_server.interaction(1)
+
+        await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)
+
+        assert _last_reply(interaction).endswith(old_song_left_note("Old Song"))
+
     async def test_the_last_missing_song_sends_the_gm_the_ledger_to_review(self, listen_server):
         _, round_id = submitting_round()
         upsert_submission_db(round_id, 103, "vidC", "Song C")
@@ -417,7 +427,7 @@ class TestForceSubmit:
 
     async def test_a_playlist_that_cannot_be_made(self, listen_server, youtube):
         _, round_id = submitting_round()
-        youtube.put.return_value = (PlaylistOutcome.CREATE_FAILED, None)
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.CREATE_FAILED, None)
         interaction = listen_server.interaction(1)
 
         await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)
@@ -427,7 +437,7 @@ class TestForceSubmit:
 
     async def test_a_song_youtube_will_not_take(self, listen_server, youtube):
         _, round_id = submitting_round()
-        youtube.put.return_value = (PlaylistOutcome.ADD_FAILED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.ADD_FAILED, "PLround")
         interaction = listen_server.interaction(1)
 
         await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)
@@ -437,7 +447,7 @@ class TestForceSubmit:
 
     async def test_running_out_of_quota_still_saves_the_song_and_says_to_sync_later(self, listen_server, youtube):
         _, round_id = submitting_round()
-        youtube.put.return_value = (PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
         interaction = listen_server.interaction(1)
 
         await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)
@@ -452,7 +462,7 @@ class TestForceSubmit:
         _, round_id = submitting_round()
         upsert_submission_db(round_id, 103, "vidC", "Song C")
         update_round_status_message_db(round_id, 9001)
-        youtube.put.return_value = (PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
+        youtube.put.return_value = PlaylistResult(PlaylistOutcome.QUOTA_EXCEEDED, "PLround")
         interaction = listen_server.interaction(1)
 
         await listen_game_gm_force_submit.callback(interaction, listen_server.members[102], self.URL)

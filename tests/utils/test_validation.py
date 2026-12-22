@@ -179,6 +179,13 @@ class TestSanitizeList:
         assert f"exactly {count} songs, but you provided {provided}" in error
         assert (cleaned, urls) == ("", "")
 
+    @pytest.mark.parametrize("raw", ["IU - A", "IU - A\nB - C\nD - E"])
+    def test_no_fixed_count_accepts_any_number_of_songs(self, raw):
+        is_valid, error, cleaned, _ = sanitize_list(raw, 0)
+
+        assert is_valid and error == ""
+        assert len(cleaned.splitlines()) == len(raw.splitlines())
+
     def test_blank_lines_do_not_count_as_songs(self):
         assert sanitize_list("\n\nA - B\n\n\nC - D\n", 2) == (True, "", "1. A // B\n2. C // D", ",")
 
@@ -192,6 +199,9 @@ class TestSanitizeList:
 
     @pytest.mark.parametrize("line, expected", [
         ("IU - Good Day", "IU // Good Day"),          # spaced dash becomes the artist/title separator
+        ("IU – Blueming", "IU // Blueming"),          # and the long dashes a phone types for it
+        ("IU — Blueming", "IU // Blueming"),
+        ("IU – A - B", "IU // A - B"),
         ("BTS / Dynamite", "BTS // Dynamite"),        # so does a spaced slash
         ("IU//Good Day", "IU // Good Day"),           # a double slash is normalised to " // "
         ("IU   //   Good Day", "IU // Good Day"),
@@ -199,6 +209,7 @@ class TestSanitizeList:
         ("IU - Good Day - Live", "IU // Good Day - Live"),   # only the first dash is the separator
         ("IU // A - B", "IU // A - B"),                # an existing // wins over dashes
         ("IU - a / b", "IU // a / b"),
+        ("IU–Good Day", "IU–Good Day"),
         ("IU-Good Day", "IU-Good Day"),               # an unspaced dash is part of a name
         ("Just a title", "Just a title"),
     ])
@@ -257,6 +268,7 @@ class TestSanitizeList:
         ("2 - BTS - Dynamite - Live", "BTS // Dynamite - Live"),   # only the first remaining dash separates
         ("3 - Aespa // Next Level", "Aespa // Next Level"),
         ("4 - Just a title", "Just a title"),
+        ("5 – IU – Blueming", "IU // Blueming"),
     ])
     def test_dash_style_list_numbers_are_replaced(self, line, expected):
         # The number is dropped before the artist/title dash is looked for, so the wrong dash isn't used

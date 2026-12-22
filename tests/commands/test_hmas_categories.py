@@ -73,6 +73,12 @@ class TestAddCategory:
         assert reply.content == message
         assert "`/hma-set-nominees`" not in reply.content
 
+    async def test_a_blank_name_is_refused(self, admin_interaction):
+        await add_hma_category.callback(admin_interaction, "best_fancam", FUN, "   ")
+
+        assert admin_interaction.sent[0].content == "❌ The category's name can't be blank."
+        assert "best_fancam" not in _active_ids()
+
     async def test_a_full_family_is_refused(self, admin_interaction):
         for i in range(MAX_CATEGORIES_PER_FAMILY - len(_family("Fun"))):
             await add_hma_category.callback(admin_interaction, f"fun_{i}", FUN, f"Fun {i}")

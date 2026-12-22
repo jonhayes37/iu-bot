@@ -2,7 +2,7 @@
 
 import pytest
 
-from utils.songs import artist_key, split_song, title_key
+from utils.songs import artist_key, find_repeats, split_song, title_key
 
 
 @pytest.mark.parametrize("line, song", [
@@ -52,3 +52,32 @@ def test_a_title_is_recognised_however_it_is_typed(one, other):
 def test_a_name_of_only_notes_symbols_or_hangul_still_has_a_key(name):
     assert artist_key(name)
     assert title_key(name)
+
+
+class TestFindRepeats:
+    """find_repeats spots a song a member has listed more than once."""
+
+    @pytest.mark.parametrize("first, second", [
+        ("StayC // Young Luv", "StayC // Young Luv"),
+        ("IU // Blueming", "iu // blueming!"),                  # capitals and punctuation
+        ("RV // Psycho", "Red Velvet // Psycho"),               # an artist's nickname
+        ("IU // Eight", "IU // Eight (feat. Suga)"),
+        ("X // You & Me", "X // You and Me"),
+        ("Just a title", "just a title"),
+    ])
+    def test_the_same_song(self, first, second):
+        assert find_repeats({"A": f"1. Other // Song\n2. {first}", "B": f"1. {second}"}) == [
+            (first, ["A #2", "B #1"])]
+
+    @pytest.mark.parametrize("first, second", [
+        ("IU // Blueming", "IU // Palette"),
+        ("IU // Hello", "Joy // Hello"),
+        ("IVE // Eleven", "IVE // Eleven (Eng. Ver.)"),         # another version is its own pick
+        ("", ""),                                               # lines that were only a link
+    ])
+    def test_different_songs(self, first, second):
+        assert find_repeats({"A": f"1. {first}\n2. {second}"}) == []
+
+    def test_every_place_is_given(self):
+        assert find_repeats({"A": "1. X // Y\n2. P // Q\n3. X // Y", "B": "1. X // Y"}) == [
+            ("X // Y", ["A #1", "A #3", "B #1"])]

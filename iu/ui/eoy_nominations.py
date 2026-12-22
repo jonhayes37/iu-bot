@@ -5,16 +5,31 @@ from itertools import groupby
 import discord
 from ui.base import SafeModal, report_interaction_error, reports_errors
 from ui.end_of_year import refuse_if_closed
+from ui.fix_list import FixListView
 from ui.hma_nominations import HMANominationsButton
 from db.hall_of_fame import Inductee, get_hall_of_famers, get_hof_nomination, save_hof_nomination
 from db.top_songs import save_top_songs, get_user_top_songs
 from utils.discord_files import text_file
+from utils.songs import find_repeats
 from utils.validation import sanitize_list
 
 logger = logging.getLogger('iu-bot')
 
 # The most text a modal's text display can hold
 MAX_TEXT_DISPLAY_LENGTH = 4000
+# How many repeated songs the Top 25 form lists, and how much of each, so the reply fits in 2000 characters
+MAX_REPEATS_SHOWN = 10
+MAX_REPEAT_LENGTH = 80
+
+
+def repeated_songs_problems(top_25: str, honourable_mentions: str) -> list[str]:
+    """What to tell a member about each song their cleaned lists have more than once (empty if none)."""
+    repeats = find_repeats({"Top 25": top_25, "Honourable Mentions": honourable_mentions})
+    problems = [f"**{song[:MAX_REPEAT_LENGTH]}** is on your lists more than once: {', '.join(places)}."
+                for song, places in repeats[:MAX_REPEATS_SHOWN]]
+    if len(repeats) > MAX_REPEATS_SHOWN:
+        problems.append(f"…and {len(repeats) - MAX_REPEATS_SHOWN} more repeated songs.")
+    return problems
 
 
 def hall_of_famers_text(inductees: list[Inductee]) -> str | None:
@@ -74,29 +89,33 @@ class Top25Modal(SafeModal):
         raw_hms = self.hms.value
 
         # Run Validation
-        is_valid_t25, err_t25, clean_t25, urls_t25 = sanitize_list(raw_t25, 25)
-        is_valid_hms, err_hms, clean_hms, urls_hms = sanitize_list(raw_hms, 3)
+        is_valid_t25, err_t25, clean_t25, urls_t25 = sanitize_list(raw_t25, 25, "Top 25")
+        is_valid_hms, err_hms, clean_hms, urls_hms = sanitize_list(raw_hms, 3, "honourable mentions")
+
+        problems = [error for error in (err_t25, err_hms) if error]
+        if is_valid_t25 and is_valid_hms:
+            problems = repeated_songs_problems(clean_t25, clean_hms)
 
         # Handle Failures gracefully so they don't lose their text
-        if not is_valid_t25 or not is_valid_hms:
-            error_details = []
-            if not is_valid_t25:
-                error_details.append(f"**Top 25:** {err_t25}")
-            if not is_valid_hms:
-                error_details.append(f"**Honourable Mentions:** {err_hms}")
-
+        if problems:
             error_intro = (
                 "❌ **Submission Failed** ❌\n"
-                + "\n".join(error_details) + "\n\n"
-                "Don't panic! Your lists are safe and attached below as text files. Copy them from there, "
-                "fix the line counts, and try clicking the submit button again."
+                + "\n".join(problems) + "\n\n"
+                "Don't panic! Click **Fix my lists** to reopen the form with everything you typed. Your lists are "
+                "also attached below, in case the button stops working."
             )
 
             # Attach the lists instead of pasting them: Discord limits messages to 2000 characters
             files = [text_file(raw_t25, "top_25.txt")]
             if raw_hms.strip():
                 files.append(text_file(raw_hms, "honourable_mentions.txt"))
-            await interaction.response.send_message(error_intro, files=files, ephemeral=True)
+
+            async def reopen(click: discord.Interaction):
+                if not await refuse_if_closed(click, self.year):
+                    await click.response.send_modal(Top25Modal(self.year, raw_t25, raw_hms))
+
+            await interaction.response.send_message(
+                error_intro, files=files, view=FixListView("Fix my lists", reopen), ephemeral=True)
             return
 
         # Save to Database

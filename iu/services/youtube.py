@@ -16,10 +16,10 @@ from config import youtube_token_path
 
 logger = logging.getLogger('iu-bot')
 
-# Robust RegEx that catches standard, mobile, embedded, and shortened YouTube URLs
+# Robust RegEx that catches standard, mobile, embedded, shortened, Shorts, and live stream YouTube URLs
 YT_REGEX = re.compile(
     r'(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:[^\/\n\s]+\/\S+\/|'
-    r'(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})'
+    r'(?:v|e(?:mbed)?|shorts|live)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})'
 )
 
 class QuotaExceededError(Exception):

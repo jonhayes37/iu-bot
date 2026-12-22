@@ -7,6 +7,7 @@ import discord
 import pytest
 
 from config import Database
+from db.bot import close_end_of_year
 from db.hall_of_fame import Inductee, add_hall_of_famer, get_hof_nomination, save_hof_nomination
 from db.top_songs import get_all_top_songs, get_user_top_songs, save_top_songs
 from ui.base import DATABASE_ERROR
@@ -77,18 +78,80 @@ class TestTop25Modal:
         await _submit_top25(interaction, short)
 
         [reply] = interaction.sent
-        assert "**Top 25:** Your main list requires exactly 25 songs, but you provided 24." in reply.content
-        assert "Honourable Mentions" not in reply.content
+        assert "Your Top 25 must have exactly 25 songs, but you provided 24." in reply.content
+        assert "honourable mentions" not in reply.content
         assert [(f.filename, f.fp.read()) for f in reply.kwargs["files"]] == [
             ("top_25.txt", short.encode()), ("honourable_mentions.txt", THREE.encode())]
+        assert get_all_top_songs(2026) == []
+
+    async def test_honourable_mentions_of_the_wrong_length_are_named_as_the_problem(self, interaction):
+        await _submit_top25(interaction, TWENTY_FIVE, "IU - a\nIVE - b")
+
+        content = interaction.sent[0].content
+        assert "Your honourable mentions must have exactly 3 songs, but you provided 2." in content
+        assert "Your Top 25" not in content
         assert get_all_top_songs(2026) == []
 
     async def test_both_problems_are_listed_together(self, interaction):
         await _submit_top25(interaction, "just one", "IU - a\nIVE - b")
 
         content = interaction.sent[0].content
-        assert "**Top 25:**" in content and "**Honourable Mentions:**" in content
-        assert "exactly 3 songs, but you provided 2" in content
+        assert ("Your Top 25 must have exactly 25 songs, but you provided 1.\n"
+                "Your honourable mentions must have exactly 3 songs, but you provided 2.") in content
+
+    async def test_a_song_on_both_lists_is_refused_and_both_lists_handed_back(self, interaction):
+        lines = TWENTY_FIVE.splitlines()
+        lines[3] = "4. STAYC - Young Luv"
+        top_25, hms = "\n".join(lines), "StayC // Young Luv\nIVE - All Night\nBTS - Butter"
+
+        await _submit_top25(interaction, top_25, hms)
+
+        [reply] = interaction.sent
+        assert reply.ephemeral
+        assert ("**STAYC // Young Luv** is on your lists more than once: Top 25 #4, Honourable Mentions #1."
+                in reply.content)
+        assert [f.fp.read() for f in reply.kwargs["files"]] == [top_25.encode(), hms.encode()]
+        assert get_all_top_songs(2026) == []
+
+    async def test_refused_lists_can_be_fixed_without_typing_them_again(self, interaction, make_interaction):
+        save_top_songs(2026, interaction.user.id, "jo", "old", "old", "", "old", "old", "")
+        await _submit_top25(interaction, "just one", "IU - a\nIVE - b")
+        view = interaction.sent[0].kwargs["view"]
+        click = make_interaction(user=interaction.user)
+
+        await view.fix.callback(click)
+
+        assert button_labels(view) == ["Fix my lists"]
+        reopened = click.response.send_modal.await_args.args[0]
+        assert (reopened.year, reopened.top_25.default, reopened.hms.default) == (2026, "just one", "IU - a\nIVE - b")
+
+    async def test_refused_lists_cannot_be_reopened_once_the_year_has_closed(self, interaction, make_interaction):
+        await _submit_top25(interaction, "just one")
+        close_end_of_year(2026)
+        click = make_interaction(user=interaction.user)
+
+        await interaction.sent[0].kwargs["view"].fix.callback(click)
+
+        assert "closed" in click.sent[0].content
+        click.response.send_modal.assert_not_awaited()
+
+    async def test_a_song_twice_in_the_top_25_is_refused(self, interaction):
+        lines = TWENTY_FIVE.splitlines()
+        lines[2] = lines[18] = "aespa - Whiplash"
+
+        await _submit_top25(interaction, "\n".join(lines))
+
+        assert "**aespa // Whiplash** is on your lists more than once: Top 25 #3, Top 25 #19." in \
+            interaction.sent[0].content
+        assert get_all_top_songs(2026) == []
+
+    async def test_many_long_repeats_still_fit_in_one_message(self, interaction):
+        songs = [f"{'x' * 100}{i} - {'y' * 40}" for i in range(12)]
+
+        await _submit_top25(interaction, "\n".join(songs + songs + ["IU - Palette"]))
+
+        content = interaction.sent[0].content
+        assert "…and 2 more repeated songs." in content and len(content) <= 2000
 
     async def test_an_empty_honourable_mentions_box_is_not_attached(self, interaction):
         await _submit_top25(interaction, "just one", "")

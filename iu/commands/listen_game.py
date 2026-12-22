@@ -12,7 +12,7 @@ from services.listen_game import (
     YOUTUBE_QUOTA_USED_UP, YOUTUBE_UNAVAILABLE, after_submissions_changed, require_active_round, send_dm
 )
 from services.listen_game_playlist import (
-    SUBMISSION_LOCK, PlaylistOutcome, get_host_name, put_song_in_round_playlist
+    SUBMISSION_LOCK, PlaylistOutcome, get_host_name, old_song_left_note, put_song_in_round_playlist
 )
 from services.listen_game_reveal import start_reveal
 from services.youtube import QuotaExceededError, YouTubeUnavailableError, get_video_title, extract_video_id
@@ -122,7 +122,7 @@ async def _process_submission(interaction: discord.Interaction, url: str):
         await interaction.followup.send("⚠️ You have already submitted this exact video!")
         return
 
-    outcome, playlist_id = await asyncio.to_thread(
+    outcome, playlist_id, old_song_left = await asyncio.to_thread(
         put_song_in_round_playlist,
         get_host_name(interaction.guild, active_round.host_id), active_round, video_id,
         previous_submission.video_id if previous_submission else None
@@ -172,6 +172,7 @@ async def _process_submission(interaction: discord.Interaction, url: str):
         f"**URL:** {url}\n\n"
         "If you need to reject the song, use `/listen-game-gm-reject-song @player [reason]` "
         f"in {interaction.channel.mention}."
+        + (old_song_left_note(previous_submission.raw_title) if old_song_left else "")
     )
 
     # A swap can't complete the round, so only a new song can send the GM the ledger

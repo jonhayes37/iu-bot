@@ -35,6 +35,12 @@ class TestInitializeDatabases:
         for db in Database:
             assert db.schema_path.is_file(), db
 
+    def test_success_is_logged_when_every_database_worked(self, databases, caplog):
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
+            databases(Database.MERCH)
+
+        assert caplog.messages[-1] == "All databases initialized successfully."
+
     def test_skips_databases_that_are_not_configured(self, databases, caplog):
         with caplog.at_level(logging.INFO, logger="iu-bot"):
             databases(Database.MERCH)
@@ -65,10 +71,13 @@ class TestInitializeDatabases:
         good = tmp_path / "merch.db"
         monkeypatch.setenv("DB_PATH_MERCH", str(good))
 
-        with caplog.at_level(logging.ERROR, logger="iu-bot"):
+        with caplog.at_level(logging.INFO, logger="iu-bot"):
             initialize_databases()
 
         assert "Failed to initialize DB" in caplog.text
+        assert caplog.messages[-1] == \
+            "Not every database was initialized. Failed (see the errors above): bot"
+        assert "All databases initialized successfully." not in caplog.text
         assert "users" in _tables(good)
 
     def test_a_missing_schema_file_is_reported_and_does_not_crash(self, tmp_path, monkeypatch, caplog):
@@ -79,6 +88,7 @@ class TestInitializeDatabases:
             initialize_databases()
 
         assert "Could not find schema file" in caplog.text
+        assert "All databases initialized successfully." not in caplog.text
 
     def test_reports_rows_that_break_a_foreign_key(self, tmp_path, monkeypatch, caplog):
         path = tmp_path / "lists.db"
@@ -131,7 +141,7 @@ class TestColumnMigrations:
             databases(Database.TOURNAMENTS)
 
         assert "Failed to add tournaments.note" in caplog.text
-        assert "All databases initialized" in caplog.text
+        assert caplog.messages[-1].endswith("Failed (see the errors above): tournaments")
 
 
 def test_every_migrated_column_is_in_the_schema_too(databases, monkeypatch):

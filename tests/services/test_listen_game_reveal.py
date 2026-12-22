@@ -79,20 +79,21 @@ class TestRevealMidGame:
         await _reveal(channel, round_id)
 
         texts = _texts(channel)
-        assert len(texts) == 4
+        assert len(texts) == 5
         assert texts[0] == f"🎧 **{_role_mention(channel)}, <@101> has finished their rankings! Here are the results:**"
         assert texts[1] == "**2nd: [Song by 103](https://youtu.be/vid103)**\nComment 2"
         assert texts[2] == "**1st: [Song by 102](https://youtu.be/vid102)**\nComment 1"
         assert texts[3].startswith("🎉 **Round complete!**")
+        assert texts[4].startswith("**Current Ranking**")
 
     async def test_the_summary_lists_results_standings_and_who_is_next(self, channel):
         _, round_id = _mid_game()
 
         await _reveal(channel, round_id)
 
-        summary = _texts(channel)[-1]
-        assert "1st: <@102> - **Song by 102** (9 pts)" in summary
-        assert "2nd: <@103> - **Song by 103** (8 pts)" in summary
+        results, summary = _texts(channel)[-2:]
+        assert "1st: <@102> - **Song by 102** (9 pts)" in results
+        assert "2nd: <@103> - **Song by 103** (8 pts)" in results
         assert "1st - <@102> (9 pts)\n2nd - <@103> (8 pts)\n3rd - <@101> (0 pts)" in summary
         assert summary.endswith(
             "The next listener is <@102>! Use `/listen-game-post-ruleset` when you are ready to begin.")
@@ -112,8 +113,8 @@ class TestRevealMidGame:
 
         await _reveal(channel, round_id)
 
-        # intro=1, two songs=2 and 3, summary=len(songs)+2=4
-        assert get_round_db(round_id).reveal_step == 4
+        # intro=1, two songs=2 and 3, results=4, standings=5
+        assert get_round_db(round_id).reveal_step == 5
 
     async def test_a_pause_follows_the_intro_and_each_song(self, channel, pauses):
         _, round_id = _mid_game()
@@ -142,7 +143,7 @@ class TestResumingAReveal:
         await _reveal(channel, round_id)
 
         texts = _texts(channel)
-        assert len(texts) == 2
+        assert len(texts) == 3
         assert texts[0].startswith("**1st: [Song by 102]")
         assert texts[1].startswith("🎉 **Round complete!**")
 
@@ -152,7 +153,7 @@ class TestResumingAReveal:
 
         await _reveal(channel, round_id)
 
-        assert len(_texts(channel)) == 3
+        assert len(_texts(channel)) == 4
         assert not _texts(channel)[0].startswith("🎧")
 
     async def test_resumes_after_every_song_but_before_the_summary(self, channel):
@@ -161,12 +162,21 @@ class TestResumingAReveal:
 
         await _reveal(channel, round_id)
 
-        assert len(_texts(channel)) == 1
+        assert len(_texts(channel)) == 2
         assert _texts(channel)[0].startswith("🎉 **Round complete!**")
+
+    async def test_resumes_between_the_results_and_the_standings(self, channel):
+        _, round_id = _mid_game()
+        set_reveal_step_db(round_id, 4)
+
+        await _reveal(channel, round_id)
+
+        [standings] = _texts(channel)
+        assert standings.startswith("**Current Ranking**")
 
     async def test_resumes_after_the_summary_by_only_moving_the_game_on(self, channel):
         game_id, round_id = _mid_game()
-        set_reveal_step_db(round_id, 4)
+        set_reveal_step_db(round_id, 5)
 
         await _reveal(channel, round_id)
 
@@ -206,11 +216,11 @@ class TestRevealOfTheLastTurn:
         await _reveal(channel, round_id)
 
         texts = _texts(channel)
-        assert len(texts) == 5
-        assert texts[3].startswith("🏆 **Listen Game - Final Leaderboard** 🏆")
-        assert "**1st:** <@101> — 9 pts" in texts[3]
-        assert "The next listener" not in texts[2]
-        assert texts[4].startswith("🎶 **Here's all of the playlists from this game:**")
+        assert len(texts) == 6
+        assert texts[4].startswith("🏆 **Listen Game - Final Leaderboard** 🏆")
+        assert "**1st:** <@101> — 9 pts" in texts[4]
+        assert "The next listener" not in texts[3]
+        assert texts[5].startswith("🎶 **Here's all of the playlists from this game:**")
 
     async def test_the_game_is_finished(self, channel):
         game_id, round_id = _final_turn()
@@ -226,8 +236,8 @@ class TestRevealOfTheLastTurn:
 
         await _reveal(channel, round_id)
 
-        # intro=1, one song=2, summary=3, game over=4
-        assert get_round_db(round_id).reveal_step == 4
+        # intro=1, one song=2, results=3, standings=4, game over=5
+        assert get_round_db(round_id).reveal_step == 5
 
     async def test_every_rounds_playlist_is_listed(self, channel):
         _, round_id = _final_turn()
@@ -242,7 +252,7 @@ class TestRevealOfTheLastTurn:
 
     async def test_resuming_after_the_summary_still_posts_the_game_over_messages(self, channel):
         _, round_id = _final_turn()
-        set_reveal_step_db(round_id, 3)
+        set_reveal_step_db(round_id, 4)
 
         await _reveal(channel, round_id)
 
@@ -252,7 +262,7 @@ class TestRevealOfTheLastTurn:
 
     async def test_resuming_after_the_game_over_messages_does_not_repeat_them(self, channel):
         game_id, round_id = _final_turn()
-        set_reveal_step_db(round_id, 4)
+        set_reveal_step_db(round_id, 5)
 
         await _reveal(channel, round_id)
 
@@ -283,30 +293,47 @@ async def test_a_game_with_no_rounds_only_gets_the_leaderboard(channel):
 
 
 class TestRoundSummary:
-    """The message after the songs, built without a database."""
+    """The messages after the songs, built without a database."""
 
     RESULTS = [Submission(round_id=1, user_id=5, video_id="v", raw_title="Song A", rank=1, points_awarded=9),
                Submission(round_id=1, user_id=6, video_id="w", raw_title="Song B", rank=2, points_awarded=8)]
 
-    def test_lists_results_standings_and_the_next_listener(self):
-        summary = _build_round_summary(
-            self.RESULTS, [Standing(5, 9), Standing(6, 8)], next_host_id=7)
+    @staticmethod
+    def _texts(*args, **kwargs):
+        return [text for text, _ in _build_round_summary(*args, **kwargs)]
 
-        assert summary == (
+    def test_the_results_come_first_then_the_standings_and_the_next_listener(self):
+        assert self._texts(self.RESULTS, [Standing(5, 9), Standing(6, 8)], next_host_id=7) == [
             "🎉 **Round complete!**\n\n"
-            "**Last Round's Results**\n1st: <@5> - **Song A** (9 pts)\n2nd: <@6> - **Song B** (8 pts)\n\n"
+            "**Last Round's Results**\n1st: <@5> - **Song A** (9 pts)\n2nd: <@6> - **Song B** (8 pts)",
             "**Current Ranking**\n1st - <@5> (9 pts)\n2nd - <@6> (8 pts)\n\n"
-            "The next listener is <@7>! Use `/listen-game-post-ruleset` when you are ready to begin.")
+            "The next listener is <@7>! Use `/listen-game-post-ruleset` when you are ready to begin."]
 
     def test_no_next_listener_after_the_last_turn(self):
-        summary = _build_round_summary(self.RESULTS, [Standing(5, 9)], next_host_id=None)
-
-        assert summary.endswith("**Current Ranking**\n1st - <@5> (9 pts)\n\n")
+        assert self._texts(self.RESULTS, [Standing(5, 9)], next_host_id=None)[1] == \
+            "**Current Ranking**\n1st - <@5> (9 pts)"
 
     def test_an_empty_leaderboard_is_flagged(self):
-        summary = _build_round_summary(self.RESULTS, [], next_host_id=None)
+        assert "*Error fetching leaderboard.*" in self._texts(self.RESULTS, [], next_host_id=None)[1]
 
-        assert "*Error fetching leaderboard.*" in summary
+    @pytest.mark.parametrize("next_host_id, pinged", [(7, {"parse": [], "users": [7]}), (None, {"parse": []})])
+    def test_the_standings_ping_nobody_but_the_next_listener(self, next_host_id, pinged):
+        (_, results), (_, standings) = _build_round_summary(self.RESULTS, [Standing(5, 9)], next_host_id)
+
+        assert results is None                  # the default: the players named are pinged
+        sent = standings.to_dict()
+        assert {"parse": sent["parse"]} | ({"users": sent["users"]} if sent.get("users") else {}) == pinged
+
+    def test_a_big_game_with_long_titles_still_fits_in_discords_messages(self):
+        user_id = 123456789012345678
+        results = [Submission(round_id=1, user_id=user_id, video_id="v", raw_title="x" * 100, rank=rank,
+                              points_awarded=10) for rank in range(1, 20)]
+
+        texts = self._texts(results, [Standing(user_id, 100)] * 20, next_host_id=user_id)
+
+        assert len(texts) == 3 and all(len(text) <= 2000 for text in texts)
+        assert "\n".join(texts[:2]).count("(10 pts)") == 19
+        assert texts[2].startswith("**Current Ranking**")
 
 
 class TestStartReveal:
@@ -325,7 +352,7 @@ class TestStartReveal:
         await asyncio.gather(*_reveal_tasks)
 
         assert get_round_db(round_id).status is RoundStatus.COMPLETED
-        assert len(_texts(channel)) == 4
+        assert len(_texts(channel)) == 5
         assert get_current_round_db(game_id).host_id == 102
 
     async def test_a_reveal_already_running_for_the_round_is_not_started_twice(self, channel, monkeypatch):

@@ -70,9 +70,10 @@ def ballot_nominees_problem(nominees: list[str]) -> str | None:
     return None
 
 
-def sanitize_list(raw_text: str, expected_count: int) -> tuple[bool, str, str, str]:
+def sanitize_list(raw_text: str, expected_count: int, list_name: str = "list") -> tuple[bool, str, str, str]:
     """
-    Parses the raw modal text for Top 25 and HMs.
+    Parses the raw modal text of a list. An expected_count of 0 accepts any number of songs.
+    list_name is what the error message calls the list, for a form that has more than one.
     Returns: (is_valid, error_msg, cleaned_text, comma_separated_urls)
     """
     if not raw_text.strip():
@@ -81,8 +82,9 @@ def sanitize_list(raw_text: str, expected_count: int) -> tuple[bool, str, str, s
     lines = [line.strip() for line in raw_text.split('\n') if line.strip()]
 
     # Hard validation: Check the line count
-    if len(lines) != expected_count:
-        return False, f"Your main list requires exactly {expected_count} songs, but you provided {len(lines)}.", "", ""
+    if expected_count > 0 and len(lines) != expected_count:
+        return (False, f"Your {list_name} must have exactly {expected_count} songs, but you provided {len(lines)}.",
+                "", "")
 
     cleaned_lines = []
     extracted_urls = []
@@ -97,14 +99,15 @@ def sanitize_list(raw_text: str, expected_count: int) -> tuple[bool, str, str, s
         else:
             extracted_urls.append("")
 
+        # Phones and word processors turn a hyphen into a long dash (– or —), so all three count as one.
         # Only strip a real list marker ("1.", "1)", "1 -"), not 2NE1, 2PM, etc. This comes before the
         # separator is rewritten, or a "1 - Artist - Title" line would lose its marker to the wrong dash.
-        line = re.sub(r'^\d+\s*(?:[.)](?!\d)|-(?=\s))\s*', '', line)
+        line = re.sub(r'^\d+\s*(?:[.)](?!\d)|[-–—](?=\s))\s*', '', line)
 
         line = re.sub(r'\s*//\s*', ' // ', line)
 
         if ' // ' not in line:
-            line = re.sub(r'\s+[-/]\s+', ' // ', line, count=1)
+            line = re.sub(r'\s+[-–—/]\s+', ' // ', line, count=1)
 
         cleaned_lines.append(f"{i}. {line}")
 

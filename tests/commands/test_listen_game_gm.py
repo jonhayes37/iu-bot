@@ -10,10 +10,11 @@ import discord
 import pytest
 
 from commands.listen_game_gm import (
-    listen_game_create, listen_game_gm_approve_playlist, listen_game_gm_force_start_round,
-    listen_game_gm_force_submit, listen_game_gm_reject_song, listen_game_gm_remove_player, LEDGER_SENT,
-    MAX_REASON_LENGTH, NOT_REMOVED_FROM_PLAYLIST, listen_game_gm_skip_turn, listen_game_gm_swap_players,
-    listen_game_gm_sync_playlist, listen_game_start
+    current_listener_autocomplete, game_player_autocomplete, listen_game_create, listen_game_gm_approve_playlist,
+    listen_game_gm_force_start_round, listen_game_gm_force_submit, listen_game_gm_reject_song,
+    listen_game_gm_remove_player, LEDGER_SENT, MAX_REASON_LENGTH, NOT_REMOVED_FROM_PLAYLIST,
+    listen_game_gm_skip_turn, listen_game_gm_swap_players, listen_game_gm_sync_playlist, listen_game_start,
+    PICK_A_PLAYER
 )
 from config import Database
 from db.listen_game import (
@@ -46,8 +47,8 @@ class TestEveryCommandIsChannelRestricted:
         (listen_game_start, lambda s: ()),
         (listen_game_gm_sync_playlist, lambda s: ()),
         (listen_game_gm_reject_song, lambda s: (s.members[102], "why")),
-        (listen_game_gm_skip_turn, lambda s: (s.members[101], "why")),
-        (listen_game_gm_remove_player, lambda s: (s.members[102], "why")),
+        (listen_game_gm_skip_turn, lambda s: ("101", "why")),
+        (listen_game_gm_remove_player, lambda s: ("102", "why")),
         (listen_game_gm_force_start_round, lambda s: ("",)),
         (listen_game_gm_force_submit, lambda s: (s.members[102], "https://youtu.be/x")),
         (listen_game_gm_approve_playlist, lambda s: ()),
@@ -93,6 +94,11 @@ class TestCreateGame:
         await listen_game_create.callback(interaction, listen_server.members[2], None)
 
         assert "**Max Round Duration:** None (GM Managed)" in interaction.sent[0].embed.description
+
+    def test_a_deadline_is_between_a_day_and_two_weeks(self):
+        days = next(p for p in listen_game_create.parameters if p.name == "max_round_days")
+
+        assert (days.min_value, days.max_value, days.required) == (1, 14, False)
 
     async def test_the_gm_cannot_be_their_own_substitute(self, listen_server):
         interaction = listen_server.interaction(1)
@@ -204,13 +210,76 @@ class TestStartGame:
         assert interaction.sent[0].content == "❌ The game could not be started. It may have already been started."
 
 
+class TestChoosingAPlayer:
+    """Skipping and removing suggest the game's players, including anyone who has left the server."""
+
+    @staticmethod
+    def _leave(listen_server, user_id):
+        listen_server.guild.members = [m for m in listen_server.guild.members if m.id != user_id]
+        listen_server.blocked(user_id)
+
+    @staticmethod
+    async def _suggested(autocomplete, listen_server, typed=""):
+        return [(c.name, c.value) for c in await autocomplete(listen_server.interaction(1), typed)]
+
+    async def test_only_the_current_listener_is_suggested_for_a_skip(self, listen_server):
+        assert await self._suggested(current_listener_autocomplete, listen_server) == []
+        start_game()
+
+        assert await self._suggested(current_listener_autocomplete, listen_server) == [("Member 101", "101")]
+
+    async def test_the_games_players_are_suggested_for_a_removal(self, listen_server):
+        assert await self._suggested(game_player_autocomplete, listen_server) == []
+        start_game()
+        self._leave(listen_server, 103)
+
+        assert await self._suggested(game_player_autocomplete, listen_server) == [
+            ("Member 101", "101"), ("Member 102", "102"), ("User ID 103 (left the server)", "103")]
+        assert await self._suggested(game_player_autocomplete, listen_server, "LEFT") == [
+            ("User ID 103 (left the server)", "103")]
+
+    async def test_players_are_suggested_during_registration(self, listen_server):
+        register_player_db(create_game_db(GM, SUB_GM, None), 102)
+
+        assert await self._suggested(game_player_autocomplete, listen_server) == [("Member 102", "102")]
+
+    @pytest.mark.parametrize("command", [listen_game_gm_skip_turn, listen_game_gm_remove_player])
+    async def test_other_text_is_refused(self, listen_server, command):
+        game_id = start_game()
+        interaction = listen_server.interaction(1)
+
+        await command.callback(interaction, "Member 101", "gone")
+
+        [reply] = interaction.sent
+        assert reply.content == PICK_A_PLAYER and reply.ephemeral
+        assert get_current_round_db(game_id).host_id == 101
+        assert get_registered_players_db(game_id) == [101, 102, 103]
+
+    async def test_a_listener_who_left_the_server_can_be_skipped_then_removed(self, listen_server):
+        game_id = start_game()
+        self._leave(listen_server, 101)
+        interaction = listen_server.interaction(1)
+
+        await listen_game_gm_skip_turn.callback(interaction, "101", "left")
+
+        assert get_current_round_db(game_id).host_id == 102
+        assert _last_reply(interaction) == ("✅ **Success!** User ID 101's turn has been skipped. "
+                                            "They have left the server, so they couldn't be DMed.")
+
+        await listen_game_gm_remove_player.callback(interaction, "<@101>", "left")
+
+        assert get_registered_players_db(game_id) == [102, 103]
+        assert _last_reply(interaction) == ("✅ **Success!** User ID 101 has been removed from the game. "
+                                            "They have left the server, so they couldn't be DMed.")
+
+
 class TestSkipTurn:
     """/listen-game-gm-skip-turn moves on from a listener who isn't playing."""
 
     async def test_no_active_game(self, listen_server):
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_skip_turn.callback(interaction, listen_server.members[101], "away")
+        await listen_game_gm_skip_turn.callback(interaction, "101", "away")
 
         assert _last_reply(interaction) == "⚠️ There is no active game right now."
 
@@ -218,7 +287,7 @@ class TestSkipTurn:
         start_game()
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_skip_turn.callback(interaction, listen_server.members[102], "away")
+        await listen_game_gm_skip_turn.callback(interaction, "102", "away")
 
         assert _last_reply(interaction) == \
             "❌ Member 102 is not the current listener. The current listener is Member 101."
@@ -228,7 +297,7 @@ class TestSkipTurn:
         reveal_ready_round(game_id)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_skip_turn.callback(interaction, listen_server.members[101], "away")
+        await listen_game_gm_skip_turn.callback(interaction, "101", "away")
 
         assert "results are already being revealed" in _last_reply(interaction)
         assert get_round_db(get_current_round_db(game_id).round_id).status is RoundStatus.REVEALING
@@ -238,7 +307,7 @@ class TestSkipTurn:
         first_round = get_current_round_db(game_id).round_id
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_skip_turn.callback(interaction, listen_server.members[101], "On holiday")
+        await listen_game_gm_skip_turn.callback(interaction, "101", "On holiday")
 
         assert get_round_db(first_round).status is RoundStatus.SKIPPED
         assert get_current_round_db(game_id).host_id == 102
@@ -254,17 +323,17 @@ class TestSkipTurn:
         listen_server.blocked(101)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_skip_turn.callback(interaction, listen_server.members[101], "away")
+        await listen_game_gm_skip_turn.callback(interaction, "101", "away")
 
         assert "Player has DMs disabled. You will need to ping them manually." in _last_reply(interaction)
 
     async def test_skipping_the_last_listener_ends_the_game_with_the_leaderboard(self, listen_server):
         game_id = start_game((101, 102))
         listen_server.channel.sent.clear()
-        await listen_game_gm_skip_turn.callback(listen_server.interaction(1), listen_server.members[101], "away")
+        await listen_game_gm_skip_turn.callback(listen_server.interaction(1), "101", "away")
         listen_server.channel.sent.clear()
 
-        await listen_game_gm_skip_turn.callback(listen_server.interaction(1), listen_server.members[102], "away")
+        await listen_game_gm_skip_turn.callback(listen_server.interaction(1), "102", "away")
 
         texts = [m.content for m in listen_server.channel.sent]
         assert texts[1] == "🏆 **The game has concluded early due to a turn skip! Calculating final scores...**"
@@ -284,7 +353,7 @@ class TestRemovePlayer:
     async def test_no_game(self, listen_server):
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[102], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "102", "gone")
 
         assert _last_reply(interaction) == "⚠️ There is no active game right now."
 
@@ -292,7 +361,7 @@ class TestRemovePlayer:
         start_game((101, 102))
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert _last_reply(interaction) == "⚠️ Member 103 is not in the current game."
 
@@ -300,7 +369,7 @@ class TestRemovePlayer:
         start_game()
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[101], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "101", "gone")
 
         assert "is the current listener! Please use `/listen-game-gm-skip-turn` first" in _last_reply(interaction)
         assert 101 in get_registered_players_db(get_game_by_status_db(GameStatus.PLAYING).game_id)
@@ -309,7 +378,7 @@ class TestRemovePlayer:
         game_id = start_game()
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "Inactive")
+        await listen_game_gm_remove_player.callback(interaction, "103", "Inactive")
 
         assert get_registered_players_db(game_id) == [101, 102]
         assert "**Reason:** Inactive" in listen_server.dms(103)[0]
@@ -321,7 +390,7 @@ class TestRemovePlayer:
         register_player_db(game_id, 102)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[102], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "102", "gone")
 
         assert get_registered_players_db(game_id) == []
 
@@ -331,7 +400,7 @@ class TestRemovePlayer:
         upsert_submission_db(round_id, 103, "vidC", "Song C")
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert get_user_submission_db(round_id, 103) is None
         youtube.assert_called_once_with("PLround", "vidC")
@@ -346,7 +415,7 @@ class TestRemovePlayer:
         youtube.configure_mock(**youtube_result)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert 103 not in get_registered_players_db(game_id)
         assert get_user_submission_db(round_id, 103) is None
@@ -357,7 +426,7 @@ class TestRemovePlayer:
         upsert_submission_db(round_id, 102, "vidB", "Song B")        # only 103 hasn't submitted
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert get_round_db(round_id).status is RoundStatus.SUBMITTING        # the GM approves it, not the bot
         [ledger] = listen_server.dms(GM)
@@ -370,7 +439,7 @@ class TestRemovePlayer:
         submitting_round()
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert listen_server.dms(GM) == []
         assert LEDGER_SENT not in _last_reply(interaction)
@@ -380,7 +449,7 @@ class TestRemovePlayer:
         update_round_status_message_db(round_id, 9001)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         interaction.channel.fetch_message.assert_awaited_once_with(9001)
 
@@ -389,7 +458,7 @@ class TestRemovePlayer:
         listen_server.blocked(103)
         interaction = listen_server.interaction(1)
 
-        await listen_game_gm_remove_player.callback(interaction, listen_server.members[103], "gone")
+        await listen_game_gm_remove_player.callback(interaction, "103", "gone")
 
         assert "Player has DMs disabled." in _last_reply(interaction)
 

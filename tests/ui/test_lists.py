@@ -10,7 +10,7 @@ from config import DEFAULT_ADMIN_USER_ID, Database
 from db.lists import close_event, create_new_event, get_all_submissions, get_user_submission, save_submission
 from ui.base import DATABASE_ERROR
 from ui.lists import DynamicListModal, SubmitListButton, handle_list_button_click
-from testsupport.ui import fill, match_custom_id
+from testsupport.ui import button_labels, fill, match_custom_id
 
 THREE_SONGS = "IU - Good Day\nBTS - Dynamite\nIVE - Eleven"
 
@@ -76,6 +76,15 @@ class TestListModalSubmit:
         assert interaction.sent[0].ephemeral
         assert admin.sent
 
+    async def test_an_event_with_no_fixed_size_takes_a_list_of_any_length(self, interaction, admin):
+        create_new_event("any_size", "Any size", 0, "1. Artist // Song")
+
+        await _submit(interaction, _modal("any_size", count=0), THREE_SONGS)
+
+        assert len(get_all_submissions("any_size")) == 1
+        assert interaction.sent[0].content.startswith("Your list has been submitted!")
+        assert len(admin.sent) == 1
+
     async def test_links_are_saved_alongside(self, interaction, admin):
         await _submit(interaction, _modal(), "IU - A (https://youtu.be/aaaaaaaaaaa)\nB - b\nC - c")
 
@@ -86,11 +95,34 @@ class TestListModalSubmit:
         await _submit(interaction, _modal(), "IU - Good Day\nBTS - Dynamite")
 
         [reply] = interaction.sent
-        assert reply.content.startswith("❌ **Submission Failed** ❌\nYour main list requires exactly 3 songs")
+        assert reply.content.startswith("❌ **Submission Failed** ❌\nYour list must have exactly 3 songs")
         assert "but you provided 2." in reply.content
         assert reply.kwargs["file"].filename == "your_list.txt"
         assert reply.kwargs["file"].fp.read() == b"IU - Good Day\nBTS - Dynamite"
         assert get_all_submissions("mid_2026") == []
+
+    async def test_a_refused_list_can_be_fixed_without_typing_it_again(self, interaction, make_interaction):
+        save_submission("mid_2026", interaction.user.id, "jo", "my old list", "c", "")
+        await _submit(interaction, _modal(), "IU - Good Day\nBTS - Dynamite")
+        view = interaction.sent[0].kwargs["view"]
+        click = make_interaction(user=interaction.user)
+
+        await view.fix.callback(click)
+
+        assert button_labels(view) == ["Fix my list"] and view.timeout is None
+        reopened = click.response.send_modal.await_args.args[0]
+        assert reopened.submission_text.default == "IU - Good Day\nBTS - Dynamite"
+        assert (reopened.event_id, reopened.expected_count) == ("mid_2026", 3)
+
+    async def test_a_refused_list_cannot_be_reopened_once_the_event_has_closed(self, interaction, make_interaction):
+        await _submit(interaction, _modal(), "IU - Good Day")
+        close_event("mid_2026")
+        click = make_interaction(user=interaction.user)
+
+        await interaction.sent[0].kwargs["view"].fix.callback(click)
+
+        assert click.sent[0].content == "Submissions for this event are officially closed!"
+        click.response.send_modal.assert_not_awaited()
 
     async def test_the_admin_is_told_about_a_first_submission(self, interaction, admin):
         await _submit(interaction, _modal(), THREE_SONGS)
@@ -99,6 +131,8 @@ class TestListModalSubmit:
         assert dm.content == f"📥 **{interaction.user.display_name}** submitted their list for **Mid-year List**!"
 
     async def test_the_admin_is_told_about_an_edit(self, interaction, admin):
+        save_submission("mid_2026", interaction.user.id, "jo", THREE_SONGS, "c", "")
+
         await _submit(interaction, _modal(default=THREE_SONGS), "A - a\nB - b\nC - c")
 
         name = interaction.user.display_name
@@ -182,12 +216,27 @@ class TestWhatAreYouListeningToBonusPick:
                                                                                     execute, query):
         execute(Database.MERCH, "INSERT INTO user_inventory VALUES (?, 'WAYLT', 2)", interaction.user.id)
 
+        save_submission("waylt_1", interaction.user.id, "jo", self.FOUR_SONGS, "c", "")
+
         await _submit(interaction, self._modal(default=self.FOUR_SONGS), self.FOUR_SONGS.replace("Growl", "Love Shot"))
 
         assert query(Database.MERCH, "SELECT quantity_owned FROM user_inventory")[0]["quantity_owned"] == 2
         assert "Love Shot" in get_user_submission("waylt_1", interaction.user.id)
         assert not interaction.sent[0].content.startswith("🎟️")
         assert admin.sent
+
+    async def test_fixing_a_refused_list_does_not_give_the_extra_song_away(self, interaction, make_interaction):
+        await _submit(interaction, self._modal(), self.FOUR_SONGS)
+        click = make_interaction(user=interaction.user)
+        await interaction.sent[0].kwargs["view"].fix.callback(click)
+        reopened = click.response.send_modal.await_args.args[0]
+        again = make_interaction(user=interaction.user)
+
+        await _submit(again, reopened, self.FOUR_SONGS)
+
+        assert reopened.submission_text.default == self.FOUR_SONGS
+        assert again.sent[0].content.startswith("❌ **Missing Item** ❌")
+        assert get_all_submissions("waylt_1") == []
 
     async def test_the_normal_number_of_songs_costs_nothing(self, interaction, admin, execute, query):
         execute(Database.MERCH, "INSERT INTO user_inventory VALUES (?, 'WAYLT', 1)", interaction.user.id)
@@ -214,13 +263,14 @@ class TestWhatAreYouListeningToBonusPick:
 
         assert interaction.sent[0].content.startswith("❌ **Submission Failed** ❌")
 
-    async def test_an_event_with_no_fixed_size_never_offers_it(self, interaction):
+    async def test_an_event_with_no_fixed_size_never_needs_it(self, interaction, admin):
         create_new_event("free", "What Are You Listening To free-for-all", 0, "")
         modal = DynamicListModal("free", "What Are You Listening To free-for-all", 0, "", None)
 
         await _submit(interaction, modal, "A - a")
 
-        assert interaction.sent[0].content.startswith("❌ **Submission Failed** ❌")
+        assert interaction.sent[0].content.startswith("Your list has been submitted!")
+        assert len(admin.sent) == 1
 
     async def test_an_item_that_disappears_before_saving_saves_nothing(self, interaction, monkeypatch):
         # e.g. spent in another window between the check and the save

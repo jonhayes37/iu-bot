@@ -21,7 +21,7 @@ from services.listen_game import (
     update_submission_tracker
 )
 from services.listen_game_playlist import (
-    SUBMISSION_LOCK, PlaylistOutcome, get_host_name, put_song_in_round_playlist
+    SUBMISSION_LOCK, PlaylistOutcome, get_host_name, old_song_left_note, put_song_in_round_playlist
 )
 from services.youtube import (
     get_playlist_video_ids, add_video_to_playlist, remove_video_from_playlist,
@@ -38,6 +38,8 @@ ROUND_ALREADY_MOVED_ON = "⚠️ The round has already moved on, so nothing was 
 # The reason is DMed to the player inside a message that must stay under Discord's 2000 characters
 MAX_REASON_LENGTH = 1000
 Reason = app_commands.Range[str, 1, MAX_REASON_LENGTH]
+MAX_ROUND_DAYS = 14
+PICK_A_PLAYER = "❌ Pick the player from the list that appears as you type (or mention them)."
 YOUTUBE_UNAVAILABLE = (
     "❌ The bot can't reach YouTube right now, so nothing was changed. Try again in a few minutes. If it keeps "
     "happening, the bot's YouTube login may need renewing (the bot's logs say why)."
@@ -67,6 +69,49 @@ def _turn_order_lines(guild: discord.Guild, user_ids: list[int], unknown_name: s
     return "\n".join(lines)
 
 
+# Skipping and removing take a player as text with suggestions, not as a discord.Member: Discord can't turn
+# someone who has left the server into a Member, and they are the likeliest to need skipping or removing.
+def _parse_player(text: str) -> int | None:
+    """The user ID in a picked suggestion ("123") or a mention ("<@123>"), or None if it is neither."""
+    match = re.fullmatch(r'<@!?(\d+)>|(\d+)', text.strip())
+    return int(match.group(1) or match.group(2)) if match else None
+
+
+def _player_name(guild: discord.Guild, user_id: int) -> str:
+    member = guild.get_member(user_id)
+    return member.display_name if member else f"User ID {user_id}"
+
+
+def _dm_failure(member: discord.Member | None, closed_dms: str) -> str:
+    """Why a player couldn't be DMed."""
+    return closed_dms if member else "They have left the server, so they couldn't be DMed."
+
+
+def _player_choices(guild: discord.Guild, user_ids: list[int], current: str) -> list[app_commands.Choice[str]]:
+    """The players whose name or ID contains what the GM has typed."""
+    choices = []
+    for user_id in user_ids:
+        label = _player_name(guild, user_id)
+        if not guild.get_member(user_id):
+            label += " (left the server)"
+        if current.casefold() in label.casefold():
+            choices.append(app_commands.Choice(name=label, value=str(user_id)))
+    return choices[:25]         # the most Discord shows
+
+
+async def current_listener_autocomplete(interaction: discord.Interaction, current: str):
+    """Suggests the listener of the round being played, the only one whose turn can be skipped."""
+    game = get_game_by_status_db(GameStatus.PLAYING)
+    active_round = get_current_round_db(game.game_id) if game else None
+    return _player_choices(interaction.guild, [active_round.host_id] if active_round else [], current)
+
+
+async def game_player_autocomplete(interaction: discord.Interaction, current: str):
+    """Suggests the players of the current game."""
+    game = get_game_by_status_db(GameStatus.PLAYING) or get_game_by_status_db(GameStatus.REGISTRATION)
+    return _player_choices(interaction.guild, get_registered_players_db(game.game_id) if game else [], current)
+
+
 @app_commands.command(name="listen-game-create", description="[GM] Open a new Listen Game for registration.")
 @app_commands.describe(
     substitute_gm="The backup GM to run your turn when you are the listener.",
@@ -74,7 +119,7 @@ def _turn_order_lines(guild: discord.Guild, user_ids: list[int], unknown_name: s
 )
 @app_commands.checks.has_role(Role.LISTEN_GAME_GM)
 async def listen_game_create(interaction: discord.Interaction, substitute_gm: discord.Member,
-                             max_round_days: typing.Optional[int] = None):
+                             max_round_days: typing.Optional[app_commands.Range[int, 1, MAX_ROUND_DAYS]] = None):
     restricted = await validate_channel(interaction, Channel.LISTEN_GAME)
     if restricted:
         return
@@ -315,14 +360,22 @@ async def listen_game_gm_reject_song(interaction: discord.Interaction, player: d
 
 @app_commands.command(name="listen-game-gm-skip-turn", description="[GM] Forcefully skip the current listener's turn.")
 @app_commands.describe(
-    player="The listener whose turn you are skipping.",
+    player="The current listener (pick them from the list).",
     reason="The reason for skipping (sent to the player)."
 )
+@app_commands.autocomplete(player=current_listener_autocomplete)
 @app_commands.checks.has_role(Role.LISTEN_GAME_GM)
-async def listen_game_gm_skip_turn(interaction: discord.Interaction, player: discord.Member, reason: Reason):
+async def listen_game_gm_skip_turn(interaction: discord.Interaction, player: str, reason: Reason):
     restricted = await validate_channel(interaction, Channel.LISTEN_GAME)
     if restricted:
         return
+
+    player_id = _parse_player(player)
+    if player_id is None:
+        await interaction.response.send_message(PICK_A_PLAYER, ephemeral=True)
+        return
+    member = interaction.guild.get_member(player_id)
+    player_name = _player_name(interaction.guild, player_id)
 
     await interaction.response.defer(ephemeral=True)
 
@@ -330,17 +383,16 @@ async def listen_game_gm_skip_turn(interaction: discord.Interaction, player: dis
     if not ctx:
         return
 
-    if ctx.round.host_id != player.id:
-        current_host = interaction.guild.get_member(ctx.round.host_id)
-        host_name = current_host.display_name if current_host else "Unknown"
+    if ctx.round.host_id != player_id:
+        host_name = _player_name(interaction.guild, ctx.round.host_id)
         await interaction.followup.send(
-            f"❌ {player.display_name} is not the current listener. The current listener is {host_name}.")
+            f"❌ {player_name} is not the current listener. The current listener is {host_name}.")
         return
 
     # Points are already saved once the reveal starts, so skipping now would leave it half-finished
     if ctx.round.status == RoundStatus.REVEALING:
         await interaction.followup.send(
-            f"❌ {player.display_name}'s results are already being revealed. Let the reveal finish "
+            f"❌ {player_name}'s results are already being revealed. Let the reveal finish "
             "(the listener or GM can run `/listen-game-submit-ranking` to resume it if it stopped).")
         return
 
@@ -349,22 +401,22 @@ async def listen_game_gm_skip_turn(interaction: discord.Interaction, player: dis
 
     # 2. DM the skipped player
     dm_sent = await send_dm(
-        interaction.client, player.id,
+        interaction.client, player_id,
         f"🚨 **Listen Game Update** 🚨\n\n"
         f"The Game Master has forcefully skipped your turn as listener for the current round.\n"
         f"**Reason:** {reason}\n\n"
         f"If you have questions, please reach out to the GM directly."
     )
-    dm_status = "Player was DMed the reason." if dm_sent else \
-        "Player has DMs disabled. You will need to ping them manually."
+    dm_status = "Player was DMed the reason." if dm_sent else _dm_failure(
+        member, "Player has DMs disabled. You will need to ping them manually.")
 
     # Inform the GM
-    await interaction.followup.send(f"✅ **Success!** {player.display_name}'s turn has been skipped. {dm_status}")
+    await interaction.followup.send(f"✅ **Success!** {player_name}'s turn has been skipped. {dm_status}")
 
     # Announce in the game channel
     listen_channel = interaction.channel
     await listen_channel.send(
-        f"⚠️ **Attention!** The Game Master has skipped <@{player.id}>'s turn."
+        f"⚠️ **Attention!** The Game Master has skipped <@{player_id}>'s turn."
     )
 
     if next_host_id:
@@ -381,14 +433,22 @@ async def listen_game_gm_skip_turn(interaction: discord.Interaction, player: dis
 
 @app_commands.command(name="listen-game-gm-remove-player", description="[GM] Remove a player from the game entirely.")
 @app_commands.describe(
-    player="The player to remove.",
+    player="The player to remove (pick them from the list).",
     reason="The reason for removal (sent to the player)."
 )
+@app_commands.autocomplete(player=game_player_autocomplete)
 @app_commands.checks.has_role(Role.LISTEN_GAME_GM)
-async def listen_game_gm_remove_player(interaction: discord.Interaction, player: discord.Member, reason: Reason):
+async def listen_game_gm_remove_player(interaction: discord.Interaction, player: str, reason: Reason):
     restricted = await validate_channel(interaction, Channel.LISTEN_GAME)
     if restricted:
         return
+
+    player_id = _parse_player(player)
+    if player_id is None:
+        await interaction.response.send_message(PICK_A_PLAYER, ephemeral=True)
+        return
+    member = interaction.guild.get_member(player_id)
+    player_name = _player_name(interaction.guild, player_id)
 
     await interaction.response.defer(ephemeral=True)
 
@@ -398,21 +458,21 @@ async def listen_game_gm_remove_player(interaction: discord.Interaction, player:
         await interaction.followup.send("⚠️ There is no active game right now.")
         return
 
-    if player.id not in get_registered_players_db(game.game_id):
-        await interaction.followup.send(f"⚠️ {player.display_name} is not in the current game.")
+    if player_id not in get_registered_players_db(game.game_id):
+        await interaction.followup.send(f"⚠️ {player_name} is not in the current game.")
         return
 
     active_round = get_current_round_db(game.game_id) if game.status == GameStatus.PLAYING else None
 
     # Block removing the active host to prevent breaking the game state
-    if active_round and active_round.host_id == player.id:
+    if active_round and active_round.host_id == player_id:
         await interaction.followup.send(
-            f"❌ {player.display_name} is the current listener! Please use `/listen-game-gm-skip-turn` "
+            f"❌ {player_name} is the current listener! Please use `/listen-game-gm-skip-turn` "
             "first to advance the game before removing them."
         )
         return
 
-    remove_player_from_game_db(game.game_id, player.id)
+    remove_player_from_game_db(game.game_id, player_id)
 
     # While submissions are open, their song must go too: it would otherwise stay in the playlist and
     # count towards the round being complete
@@ -420,19 +480,19 @@ async def listen_game_gm_remove_player(interaction: discord.Interaction, player:
     yt_removed = True
     if submissions_open:
         async with SUBMISSION_LOCK:
-            submission = get_user_submission_db(active_round.round_id, player.id)
-            if submission and delete_submission_db(active_round.round_id, player.id) and active_round.playlist_id:
+            submission = get_user_submission_db(active_round.round_id, player_id)
+            if submission and delete_submission_db(active_round.round_id, player_id) and active_round.playlist_id:
                 yt_removed = await _remove_from_playlist(active_round.playlist_id, submission.video_id)
 
     # Notify the player
     dm_sent = await send_dm(
-        interaction.client, player.id,
+        interaction.client, player_id,
         f"🚨 **Listen Game Update** 🚨\n\n"
         f"The Game Master has removed you from the current Listen Game.\n"
         f"**Reason:** {reason}\n\n"
         f"If you have questions, please reach out to the GM directly."
     )
-    dm_status = "Player was DMed." if dm_sent else "Player has DMs disabled."
+    dm_status = "Player was DMed." if dm_sent else _dm_failure(member, "Player has DMs disabled.")
 
     # Removing them changes the count, and may mean everyone left has now submitted
     ledger_sent = False
@@ -441,11 +501,11 @@ async def listen_game_gm_remove_player(interaction: discord.Interaction, player:
             interaction, RoundContext(game, active_round), active_round.playlist_id)
 
     # Acknowledge the GM and announce in channel
-    reply = f"✅ **Success!** {player.display_name} has been removed from the game. {dm_status}"
+    reply = f"✅ **Success!** {player_name} has been removed from the game. {dm_status}"
     if not yt_removed:
         reply += NOT_REMOVED_FROM_PLAYLIST
     await interaction.followup.send(reply + (LEDGER_SENT if ledger_sent else ""))
-    await interaction.channel.send(f"The Game Master has removed {player.display_name} from the game.")
+    await interaction.channel.send(f"The Game Master has removed {player_name} from the game.")
 
 
 @app_commands.command(name="listen-game-gm-force-start-round",
@@ -565,7 +625,7 @@ async def _process_forced_submission(interaction: discord.Interaction, player: d
     # Handle YouTube Playlist Swap & Addition. A first-time submission has no previous song to
     # remove, and the playlist is created if this is the round's first song.
     previous_submission = get_user_submission_db(active_round.round_id, player.id)
-    outcome, playlist_id = await asyncio.to_thread(
+    outcome, playlist_id, old_song_left = await asyncio.to_thread(
         put_song_in_round_playlist,
         get_host_name(interaction.guild, active_round.host_id), active_round, video_id,
         previous_submission.video_id if previous_submission else None
@@ -602,6 +662,8 @@ async def _process_forced_submission(interaction: discord.Interaction, player: d
     if quota_hit:
         reply += ("\n\n⚠️ *Note: YouTube API limits have been reached. "
                   "Run `/listen-game-gm-sync-playlist` tomorrow to push it to the playlist.*")
+    if old_song_left:
+        reply += old_song_left_note(previous_submission.raw_title)
     if ledger_sent:
         reply += LEDGER_SENT
     await interaction.followup.send(reply)
