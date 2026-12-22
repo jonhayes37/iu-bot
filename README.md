@@ -276,7 +276,9 @@ greyed out, and any button, form or ballot still open for that year refuses. It 
 for good: the winner of each HMA, and the top 3 of the Hall of Fame ballot as that year's Hall of Famers.
 If nominees are level on every count, it asks you to pick who won (an HMA can be shared); you can leave
 that for later and run the command again. Results already saved are never changed. Closing
-can't be undone from Discord. `/end-of-year-results` then exports the top 5 of the Hall of Fame and
+can't be undone from Discord, and the year's winners show in the [look-back commands](#looking-back-at-past-hmas)
+straight away, so close after the HMAs video if you don't want them spoiled (see the
+[end of year playbook](docs/end-of-year.md#close-the-year)). `/end-of-year-results` then exports the top 5 of the Hall of Fame and
 every HMA category, with how many people cast at least one HMA ballot. Ties on points go to the nominee with the most 1st choices, then 2nd, then 3rd;
 nominees level on every count share a place (marked `T`), and a full tie for 1st is flagged at the
 top of the file for a tiebreaker.
@@ -293,7 +295,7 @@ top of the file for a tiebreaker.
 | `/hma-suggestions-export` | Admin | Exports the category suggestions |
 | `/hma-set-nominees category_id nominees` | Admin | Sets the finalists for an active HMA category (the category is suggested as you type) (separated by `\|`): 3 to 25, each up to 100 characters, so the ballot menus can show them |
 | `/hall-of-fame-set-nominees nominees` | Admin | Sets the Hall of Fame finalists (separated by `\|`): 3 to 25, each up to 100 characters |
-| `/add-hall-of-famer name` | Admin | Inducts someone into the Hall of Fame for the current calendar year (so run it before January 1). The Hall of Fame nomination form lists everyone inducted so far, so members don't nominate them again |
+| `/add-hall-of-famer name` | Admin | Inducts someone into the Hall of Fame for the current calendar year (so run it before January 1). Only for exceptions: `/end-of-year-close` inducts the top 3 of the ballot. The Hall of Fame nomination form lists everyone inducted so far, so members don't nominate them again |
 | `/add-lifetime-achiever name` | Admin | Gives someone the lifetime achievement award for the current calendar year (so run it before January 1) |
 | `/add-hma-category category_id family name` | Admin | Adds an HMA category (or restores a removed one with that ID). The ID is lowercase letters, numbers and `_`; the name is up to 45 characters (the most a form box's title shows) |
 | `/remove-hma-category category_id` | Admin | Removes an HMA category from nominations, the ballot and the results, keeping its data |

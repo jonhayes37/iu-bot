@@ -4,7 +4,8 @@ Fun stats for the community list videos, made from the files IU exports. Nothing
 or ships in the Docker image; the charts need matplotlib and networkx, which are in the `dev` group (`uv sync`).
 
 Run everything from the repo root. Each report is printed and saved in `stats/output/` (git-ignored),
-with the chart for the Top 100 and the Top 15 So Far.
+with the chart for the Top 100 and the Top 15 So Far. For when to run each one during the end of year season,
+and what to do with the results, see the [end of year playbook](../docs/end-of-year.md).
 
 | Video | Get the file with | Run |
 | --- | --- | --- |
@@ -18,7 +19,6 @@ with the chart for the Top 100 and the Top 15 So Far.
 | HMA nominees (choosing them) | `/hma-nomination-export` → `<year>_hma_nominations.txt` | `uv run python -m stats.hma_nominations stats/data/hma/2026_hma_nominations.txt` |
 | Hall of Fame nominees (choosing them) | `/export-end-of-year-nominations` → `hall_of_fame_<year>.txt`, and `make db-snapshot` | `uv run python -m stats.hall_of_fame stats/data/hhof/hall_of_fame_2026.txt` |
 | What Are You Listening To, all time | the old spreadsheet (`.csv`) and/or every `/export-lists` file, oldest first | `uv run python -m stats.waylt_all_time Picks.csv stats/data/waylt/*_stats.txt` |
-
 | All-time HMA stats (to post in Discord) | `make db-snapshot` → a copy of the bot's databases | `uv run python -m stats.hma_all_time` |
 
 The HMA and Hall of Fame results come from `/end-of-year-results` in Discord.
@@ -77,7 +77,8 @@ without `//` rather than make members retype their list; the stats count it as a
 and list it under **Data notes**. The `_urls.txt` files are the link sheets for editing the video;
 the stats don't read them.
 
-`stats/data/` holds an example of each export. The all-time file's member names are placeholders.
+`stats/data/` is git-ignored, so the end of year exports stay on your machine. The repo keeps an example of the
+list exports (mid-year, all-time, What Are You Listening To); the all-time file's member names are placeholders.
 The tests read the Top 100 report from their own fictional export, `tests/stats/testdata/top_25_2024.txt`,
 so adding or replacing files in `stats/data/` doesn't change them.
 
@@ -148,8 +149,8 @@ status: `ranked`, `ranked, tie at cut`, `pick N of M singles` (the ranking runs 
 spots are your call), or `short by N` (fewer different nominees than the minimum).
 
 **Data notes** lists the spellings it counted as one nominee, nominees counted separately that look alike
-(merge those by hand if they're the same), nominees counted as one but linked to different videos, and anything a member nominated twice. The example file in
-`stats/data/hma/` is made up.
+(merge those by hand if they're the same), nominees counted as one but linked to different videos, and anything a member nominated twice. The tests use their
+own made-up exports.
 
 ## Hall of Fame nominations
 

@@ -8,6 +8,8 @@ Other guides:
 - [Setup guide](setup.md): the Discord application, the server layout, and every setting.
 - [YouTube credentials and quota](youtube.md).
 - [Databases](databases.md): inspecting, permissions, backups and adding a new one.
+- [End of year playbook](end-of-year.md): the whole end of year season in order, from category
+  suggestions to the all-time stats, with the videos.
 
 > **A note on the Unraid steps.** The commands and the repo details below were checked against the
 > project. The Unraid menu names and paths are written from general Unraid knowledge and may differ
@@ -42,8 +44,8 @@ uv sync        # creates .venv with the locked dependencies (install uv first: h
 Before every commit:
 
 ```bash
-uv run pylint iu tests  # must exit 0, CI fails on any message
-uv run pytest --cov=iu  # the whole suite, about 20 seconds; CI requires 98% coverage
+uv run pylint iu tests stats  # must exit 0, CI fails on any message
+uv run pytest --cov=iu        # the whole suite, under a minute; CI requires 98% coverage
 ```
 
 Changing a dependency: `uv add <package>` (or edit `pyproject.toml` and run `uv lock`), then commit
@@ -75,7 +77,8 @@ git push -u origin short-description-of-change
 ```
 
 Open a pull request on GitHub (or run `gh pr create` if you have the GitHub CLI). CI runs
-automatically and checks three things: `pylint iu tests`, the tests, and the 98% coverage minimum.
+automatically and checks four things: `pylint iu tests stats`, the tests, the 98% coverage minimum, and
+a `pip-audit` scan of the runtime dependencies.
 
 CI should be green before you merge. If the tests fail, fix the code or the test rather than merging
 red: the suite covers nearly every function, so a failure usually means the change broke something.
@@ -122,7 +125,10 @@ a non-root user (see [the container's user](#the-containers-user)).
 ### 1.6 Update the container in Unraid
 
 Choose a quiet moment: avoid a Listen Game reveal in progress (see
-[Restarts and the Listen Game](#restarts-and-the-listen-game)).
+[Restarts and the Listen Game](#restarts-and-the-listen-game)). During the end of year season
+(November and December), deploy only fixes, and do dependency upgrades in October (see the
+[end of year playbook](end-of-year.md#1-before-the-season-october)). Restarting is safe for open end
+of year posts, whose buttons keep working.
 
 1. Open the Unraid web UI and go to the **Docker** tab.
 2. Find the IU container. Since the Docker Hub repo is private, Unraid may not be able to check
@@ -157,6 +163,8 @@ Command tree synced to guild <your guild id>
 Event notifier task started.
 Tournament resolution task started.
 Listen game reminder task started.
+Secret poll closing task started.
+Status refresh task started.
 ```
 
 Then try something small in Discord, such as `/check-balance` in `#merch-booth`. If you added a
@@ -207,7 +215,7 @@ branch (step 1.1).
 3. Review what changed: `git diff pyproject.toml uv.lock`. Major version bumps (for example a
    formatter going from 8 to 9) can change behaviour, so read those.
 
-4. Run the checks (step 1.2): `uv run pylint iu tests` and `uv run pytest --cov=iu`. Then commit
+4. Run the checks (step 1.2): `uv run pylint iu tests stats` and `uv run pytest --cov=iu`. Then commit
    `pyproject.toml` and `uv.lock` together; CI installs with `--frozen` and fails if they disagree.
 
 **If Playwright was upgraded, test the image.** The Python package and the Chromium the image
@@ -357,9 +365,9 @@ Read the last lines of the log, which show why it exited.
 
 ### A command says an unexpected error occurred
 
-Find `Global App Command Error:` or a nearby `Failed to ...` line in the log, at the time you ran
-the command. That line names the cause. The bot does not currently log a full traceback for
-command errors, so note the command, the time and the log lines when asking for help.
+Find `Unexpected error while handling an interaction` (or `Database error while handling an
+interaction`) in the log, at the time you ran the command. The full traceback follows it and names
+the cause. Note the command, the time and those lines when asking for help.
 
 ### A command says it can only be used in a channel
 
