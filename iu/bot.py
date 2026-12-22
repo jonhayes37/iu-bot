@@ -10,6 +10,7 @@ from config import Channel, guild_id
 from services.hma_categories import load_categories
 from tasks.heartbeat import write_heartbeat
 from tasks.listen_game import check_listen_game_reminders
+from tasks.potpourri import check_potpourri_reminders
 from tasks.scheduled_events import check_upcoming_events
 from tasks.secret_polls import close_secret_polls
 from tasks.status import refresh_status, show_saved_status
@@ -148,6 +149,10 @@ class IUBot(discord.Client):
         if not check_upcoming_events.is_running():
             check_upcoming_events.start(self, guild_id())
             logger.info("Event notifier task started.")
+
+        if not check_potpourri_reminders.is_running():
+            check_potpourri_reminders.start(self, guild_id())
+            logger.info("K-Potpourri reminder task started.")
 
         if not tournament_resolution_loop.is_running():
             tournament_resolution_loop.start(self, guild_id())

@@ -73,6 +73,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | `tournaments` | Bracket images and matchup polls |
 | `new-releases` | YouTube links posted here are added to the yearly playlist |
 | `community-events` | Event announcements and the start-of-event threads |
+| `watch-parties` | The K-Potpourri picks reminder |
 | `sandbox` | `/set-status` only works here |
 
 ### Roles
@@ -82,7 +83,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | `Trainee` | Given to every new member |
 | `Listen Game Player` | Given when someone joins a game; required for the player commands |
 | `Listen Game GM` | Required for the GM commands |
-| `Watch Parties` | Pinged when a scheduled event is created |
+| `Watch Parties` | Pinged when a scheduled event is created, and by the K-Potpourri picks reminder |
 
 ### Emoji
 

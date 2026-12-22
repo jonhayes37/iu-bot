@@ -2,7 +2,7 @@
 
 import enum
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from config import Database
 from db.connection import db_connection
 from utils.timestamps import format_db_timestamp, parse_db_timestamp
@@ -63,6 +63,18 @@ def mark_event_notified_db(event_id: int, start_time: datetime) -> None:
     with db_connection(Database.BOT) as conn:
         conn.execute("INSERT OR IGNORE INTO notified_events (event_id, start_time) VALUES (?, ?)",
                      (event_id, format_db_timestamp(start_time)))
+
+def was_potpourri_reminded_db(event_date: date) -> bool:
+    """True if the picks reminder for the K-Potpourri on this date has already been posted."""
+    with db_connection(Database.BOT) as conn:
+        row = conn.execute("SELECT 1 FROM potpourri_reminders WHERE event_date = ?",
+                           (event_date.isoformat(),)).fetchone()
+        return row is not None
+
+def mark_potpourri_reminded_db(event_date: date) -> None:
+    """Records that the picks reminder for the K-Potpourri on this date has been posted."""
+    with db_connection(Database.BOT) as conn:
+        conn.execute("INSERT OR IGNORE INTO potpourri_reminders (event_date) VALUES (?)", (event_date.isoformat(),))
 
 
 class EndOfYearPostKind(enum.StrEnum):

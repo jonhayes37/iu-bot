@@ -14,6 +14,12 @@ CREATE TABLE IF NOT EXISTS notified_events (
     PRIMARY KEY (event_id, start_time)
 );
 
+-- K-Potpourri dates whose "add your picks" reminder has been posted, so it is only posted once per date
+CREATE TABLE IF NOT EXISTS potpourri_reminders (
+    event_date TEXT PRIMARY KEY,            -- the date in Toronto, "YYYY-MM-DD"
+    posted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- The end of year posts with buttons (suggestions, nominations, voting), so /end-of-year-close can turn them off
 CREATE TABLE IF NOT EXISTS end_of_year_posts (
     message_id INTEGER PRIMARY KEY,

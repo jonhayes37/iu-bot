@@ -161,6 +161,7 @@ Persistent buttons registered.
 Command tree synced to guild <your guild id>
 <bot name> has connected to Discord!
 Event notifier task started.
+K-Potpourri reminder task started.
 Tournament resolution task started.
 Listen game reminder task started.
 Secret poll closing task started.

@@ -211,7 +211,8 @@ class TestOnReady:
         monkeypatch.setenv("DISCORD_GUILD", "12345")
         bot.change_presence = mock.AsyncMock()
         loops = {}
-        for name in ("check_upcoming_events", "tournament_resolution_loop", "check_listen_game_reminders"):
+        for name in ("check_upcoming_events", "check_potpourri_reminders", "tournament_resolution_loop",
+                     "check_listen_game_reminders"):
             loop = getattr(bot_module, name)
             monkeypatch.setattr(loop, "start", mock.Mock())
             monkeypatch.setattr(loop, "is_running", mock.Mock(return_value=False))
@@ -246,7 +247,7 @@ class TestOnReady:
 
         bot_module.write_heartbeat.start.assert_not_called()
 
-    async def test_the_three_background_tasks_start_for_the_server(self, ready):
+    async def test_the_background_tasks_start_for_the_server(self, ready):
         await ready.on_ready()
 
         for loop in ready.loops.values():
@@ -259,6 +260,13 @@ class TestOnReady:
 
         ready.loops["tournament_resolution_loop"].start.assert_not_called()
         ready.loops["check_upcoming_events"].start.assert_called_once()
+
+    async def test_a_reconnect_does_not_restart_the_potpourri_reminders(self, ready):
+        ready.loops["check_potpourri_reminders"].is_running.return_value = True
+
+        await ready.on_ready()
+
+        ready.loops["check_potpourri_reminders"].start.assert_not_called()
 
     async def test_the_secret_poll_closer_starts_once(self, ready):
         await ready.on_ready()

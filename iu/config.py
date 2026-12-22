@@ -62,6 +62,7 @@ class Channel(enum.StrEnum):
     RULES = 'rules'
     SANDBOX = 'sandbox'
     TOURNAMENTS = 'tournaments'
+    WATCH_PARTIES = 'watch-parties'
     WELCOME = 'welcome'
 
 
@@ -79,6 +80,9 @@ UHM_JUNG_HWA_FAN_USER_ID = 330890965881585665
 GUILD_URL = "https://discord.com/channels/795846406187384842"
 ROLES_HOWTO_URL = f"{GUILD_URL}/838498988566642708/1066953623667482665"
 HEART_ECONOMY_URL = f"{GUILD_URL}/795855921020010496/1472346872147476551"
+POTPOURRI_SPREADSHEET_URL = (
+    "https://docs.google.com/spreadsheets/d/1ZlhWLGp_TQRDnTVIRvjOsO2JWE0ttBq9ntpuzO9m5t0/edit?usp=sharing"
+)
 
 EMOJI_BLACKPINK = "<:blackpink:795873701177589761>"
 EMOJI_GIVE_HEART = "<a:aGiveHeart:1472262590477500569>"

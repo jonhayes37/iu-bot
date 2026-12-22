@@ -400,6 +400,11 @@ IU adds some extras to Discord's scheduled events:
 - **Start-of-event thread.** About 15 minutes before an event begins, IU opens a thread for it
   in `#community-events` and pings everyone who RSVP'd (if anyone did). A repeating event gets a
   thread for each date.
+- **K-Potpourri picks reminder.** For an event with "K-Potpourri" in its name, IU posts in
+  `#watch-parties` on the Wednesday before at 3pm (Toronto time), pinging the `Watch Parties` role to
+  add their picks to the linked spreadsheet by the end of Friday. If the event is created later that
+  week, or IU was offline, the reminder goes out as soon as possible, up to the end of Friday. Each
+  date gets one reminder.
 
 ## Potpourri playlists
 

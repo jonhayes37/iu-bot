@@ -22,7 +22,7 @@ example `/mnt/user/appdata/iu-bot`).
 | `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
 | `hmas.db` | HallyU Music Awards categories (retired ones too, inactive), nominations, finalists, votes, winners and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_winners`, `hma_nominee_artists`, `hma_category_suggestions` |
 | `biases.db` | Members' bias cards | `ultimate_biases`, `artist_biases` |
-| `bot.db` | The saved status message, which dates of scheduled events have had their reminder thread, the end of year posts with buttons and which years are closed, and secret polls with their options and votes | `statuses`, `notified_events`, `end_of_year_posts`, `end_of_year_closed`, `secret_polls`, `secret_poll_options`, `secret_poll_votes` |
+| `bot.db` | The saved status message, which dates of scheduled events have had their reminder thread, which K-Potpourri dates have had their picks reminder, the end of year posts with buttons and which years are closed, and secret polls with their options and votes | `statuses`, `notified_events`, `potpourri_reminders`, `end_of_year_posts`, `end_of_year_closed`, `secret_polls`, `secret_poll_options`, `secret_poll_votes` |
 
 Next to them is `token.json`, the YouTube sign-in ([youtube.md](youtube.md)). Losing the folder loses
 all of this, which is why the [backups](#back-up-and-restore) below matter.
@@ -72,6 +72,7 @@ Only read (`SELECT`) while the bot is running.
 | Release links not yet on the playlist | `releases.db` | `SELECT video_id, original_url FROM new_releases WHERE processed = 0;` |
 | The saved status | `bot.db` | `SELECT * FROM statuses ORDER BY id DESC LIMIT 3;` |
 | Event dates whose reminder thread was posted, one row per event ID and start time (delete a row to have it posted again) | `bot.db` | `SELECT * FROM notified_events ORDER BY notified_at DESC LIMIT 5;` |
+| K-Potpourri dates whose picks reminder was posted (delete a row to have it posted again, if it's still before the end of that Friday) | `bot.db` | `SELECT * FROM potpourri_reminders ORDER BY event_date DESC LIMIT 5;` |
 | All-time points per song (25 for a 1st place, 1 for a 25th) | `top_songs.db` | `SELECT artist, title, SUM(26 - position) AS points FROM eoy_list_songs WHERE section = 'top_25' GROUP BY artist, title ORDER BY points DESC LIMIT 25;` |
 | HMA wins per artist, under their own name | `hmas.db` | `SELECT a.artist, COUNT(*) AS wins FROM hma_winners AS w JOIN hma_nominee_artists AS a ON a.award_year = w.award_year AND a.category_id = w.category_id AND a.nominee_name = w.winner_name WHERE a.relation = 'credited' GROUP BY a.artist ORDER BY wins DESC;` |
 | HMA wins per group, counting its members and sub-units | `hmas.db` | the same query without the `WHERE` |
