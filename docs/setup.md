@@ -42,7 +42,7 @@ relies on, and what breaks without each:
 | Manage Messages (and Pin Messages, if your server lists it separately) | Deleting messages in `#roles`; pinning the Listen Game turn order and each year's releases playlist |
 | Manage Roles | Giving `Trainee` and `Listen Game Player`, and the self-assign roles in `#roles` |
 | Manage Events | Setting an event's end time from the `[1h 30m]` prefix |
-| Create Public Threads, Send Messages in Threads | The thread opened shortly before an event |
+| Create Public Threads, Send Messages in Threads | The thread opened shortly before an event, and trivia games played in it |
 | Create Polls | The tournament matchup polls (the bot must also be able to end them, which it can for its own polls) |
 | Mention @everyone, @here and All Roles | The `@everyone` in the welcome message and the `Listen Game Player` / `Watch Parties` pings |
 
@@ -67,7 +67,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | `announcements` | Never replies here (no keyword GIFs, no answer to a ping) |
 | `introductions`, `rules`, `community` | Linked from the welcome message |
 | `roles` | Members type `add ...` / `remove ...`; the bot keeps the role list here |
-| `dispatch-news` | Heart announcements; where admin heart and raffle commands must be run |
+| `dispatch-news` | Heart announcements (trivia prizes too); where admin heart and raffle commands must be run |
 | `merch-booth` | `/check-balance`, `/view-merch`, `/purchase`, `/purchase-history` only work here |
 | `listen-game` | Every Listen Game command only works here |
 | `tournaments` | Bracket images and matchup polls |
@@ -118,7 +118,7 @@ the playbook).
 | `DISCORD_GUILD` | Yes | none | The server's ID (enable Developer Mode in Discord, then right-click the server icon and choose Copy Server ID). Commands sync to that server immediately, and the background jobs and the saved status only start when it is set. Without it, commands sync globally and can take a long time to appear |
 | `HALLYU_ID` | Optional | the admin's user ID | The person the bot pings and DMs: list submission notices, Merch Booth redemptions, raffle instructions and role errors |
 | `TOKEN_DIR` | Optional | `/app/data/token.json` | The full path of the YouTube token file (despite the name, it is a file path) |
-| `DB_PATH_<NAME>` | Optional | `/app/data/<name>.db` | Where each database lives (12 of them, listed in [databases.md](databases.md)). An unset one is skipped at startup and its features fail |
+| `DB_PATH_<NAME>` | Optional | `/app/data/<name>.db` | Where each database lives (13 of them, listed in [databases.md](databases.md)). An unset one is skipped at startup and its features fail |
 | `DATA_DIR` | No | `/app/data` | Only used by the image to build the paths above |
 | `LOG_LEVEL` | Optional | `INFO` | `DEBUG` also shows the routine "checking..." lines the background loops write every minute, 5 minutes or hour. Use it only while investigating |
 | `HEARTBEAT_PATH` | Optional | `/tmp/iu-bot-heartbeat` | The file the bot touches every minute while connected; the container healthcheck reads it. The image sets it, so leave it alone |

@@ -31,6 +31,9 @@ from ui.listen_game import JoinGameView
 from ui.lists import SubmitListButton
 from ui.potpourri import SubmitPicksButton
 from ui.secret_poll import SecretVoteButton
+from ui.trivia import (
+    TriviaAnswerButton, TriviaBuzzButton, TriviaHostButton, TriviaJoinButton, TriviaWagerButton
+)
 
 logger = logging.getLogger('iu-bot')
 
@@ -117,7 +120,8 @@ class IUBot(discord.Client):
         self.add_dynamic_items(
             SubmitListButton, Top25Button, HallOfFameNominationButton,
             HallOfFameVoteButton, HMAVoteButton, HMASuggestButton, SecretVoteButton,
-            HMANominationsButton, NominationPageButton, SubmitPicksButton
+            HMANominationsButton, NominationPageButton, SubmitPicksButton, TriviaAnswerButton,
+            TriviaBuzzButton, TriviaHostButton, TriviaJoinButton, TriviaWagerButton
         )
         self.add_view(JoinGameView())
         logger.info("Persistent buttons registered.")

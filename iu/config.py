@@ -32,6 +32,7 @@ class Database(enum.Enum):
     ROLES = 'roles'
     TOP_SONGS = 'top_songs'
     TOURNAMENTS = 'tournaments'
+    TRIVIA = 'trivia'
 
     @property
     def env_var(self) -> str:

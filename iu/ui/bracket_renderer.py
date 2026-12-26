@@ -46,7 +46,7 @@ class _BrowserCache:
                     headless=True,
                     args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
                 )
-                logger.info("Launched Chromium for bracket rendering.")
+                logger.info("Launched Chromium for image rendering.")
             self._in_use += 1
             browser = self._browser
         try:
@@ -129,7 +129,8 @@ async def generate_bracket_image(tournament_id: str) -> io.BytesIO | None:
         logger.error("Failed to compile or render bracket image: %s", ex)
         return None
 
-async def render_html_to_image(html_content: str, width: int = 2100, height: int = 950) -> io.BytesIO | None:
+async def render_html_to_image(html_content: str, width: int = 2100, height: int = 950,
+                               wait_until: str = "networkidle") -> io.BytesIO | None:
     """
     Renders the provided HTML in the shared headless browser and takes a screenshot.
 
@@ -137,6 +138,8 @@ async def render_html_to_image(html_content: str, width: int = 2100, height: int
         html_content: The raw HTML string (with embedded CSS) to render.
         width: The viewport width in pixels.
         height: The viewport height in pixels.
+        wait_until: When the page counts as loaded. "networkidle" waits for external fonts and images, and
+            always takes at least half a second; "load" is enough for a page that has none.
 
     Returns:
         An io.BytesIO object containing the raw PNG image data, or None if it fails.
@@ -146,8 +149,7 @@ async def render_html_to_image(html_content: str, width: int = 2100, height: int
             page = await browser.new_page(viewport={"width": width, "height": height})
             try:
                 # Load the HTML content directly into the browser
-                # wait_until="networkidle" ensures external fonts/images finish loading before the screenshot
-                await page.set_content(html_content, wait_until="networkidle")
+                await page.set_content(html_content, wait_until=wait_until)
 
                 # Take the screenshot as a byte array
                 screenshot_bytes = await page.screenshot(type="png")
