@@ -5,6 +5,7 @@ Handles parsing messages for YouTube links and storing them in the database.
 import asyncio
 import re
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 import discord
 from config import EMOJI_IU
@@ -22,6 +23,13 @@ logger = logging.getLogger('iu-bot')
 # finished state (and is a duplicate) instead of being added to the playlist again, and so the year's
 # playlist can't be created twice.
 RELEASE_LOCK = asyncio.Lock()
+
+
+@dataclass
+class ReleaseResult:
+    """What came of one link: whether its video was added, and the year's playlist if it had to be created."""
+    added: bool = False
+    new_playlist_id: str | None = None
 
 
 async def store_new_release(message: discord.Message):
@@ -58,6 +66,7 @@ async def store_new_releases(messages: list[discord.Message]):
         return
 
     reacted_messages = {}
+    new_playlists = []  # (channel, year, playlist ID)
     async with RELEASE_LOCK:
         for message, url, video_id in links:
             snippet = snippets.get(video_id)
@@ -65,31 +74,59 @@ async def store_new_releases(messages: list[discord.Message]):
                 logger.warning("Could not fetch publish date for %s. Skipping.", video_id)
                 continue
 
-            processed = await asyncio.to_thread(
+            award_year = award_year_for(message.created_at)
+            result = await asyncio.to_thread(
                 _process_release_url, url, video_id, str(message.id), message.created_at,
-                award_year_for(message.created_at), parse_publish_date(snippet)
+                award_year, parse_publish_date(snippet)
             )
-            if processed:
+            if result.added:
                 reacted_messages[message.id] = message
+            if result.new_playlist_id:
+                new_playlists.append((message.channel, award_year, result.new_playlist_id))
 
+    for channel, award_year, playlist_id in new_playlists:
+        await _announce_playlist(channel, award_year, playlist_id)
     for message in reacted_messages.values():
         await message.add_reaction(EMOJI_IU)
 
+async def _announce_playlist(channel: discord.TextChannel, award_year: int, playlist_id: str):
+    """
+    Posts and pins the link to a new year's playlist. This is only tried when the playlist is created, so a
+    failure is logged with what to do by hand, and doesn't affect the release that was posted.
+    """
+    url = f"https://www.youtube.com/playlist?list={playlist_id}"
+    try:
+        post = await channel.send(
+            f"**The {award_year} releases playlist has been created!**\n"
+            f"New releases posted in this channel from December 1, {award_year - 1} to November 30, {award_year} "
+            f"will be added to it: {url}")
+    except discord.HTTPException as ex:
+        logger.error("Could not post the %s releases playlist, so post and pin it by hand (%s): %s",
+                     award_year, url, ex)
+        return
+    try:
+        await post.pin(reason=f"{award_year} releases playlist")
+    except discord.HTTPException as ex:
+        logger.error("Could not pin the %s releases playlist, so pin it by hand. IU needs the Pin Messages "
+                     "permission in the channel: %s", award_year, ex)
+
 def _process_release_url(url: str, video_id: str, message_id: str, msg_time: datetime,
-                         award_year: int, publish_date: datetime) -> bool:
+                         award_year: int, publish_date: datetime) -> ReleaseResult:
     """Synchronous worker: validates, stores, and syncs a single release URL to YouTube."""
+    # Filled in as it goes, so a playlist that was created is reported even if adding the video then fails
+    result = ReleaseResult()
     try:
         # If the video isn't from the current year, ignore it
         video_award_year = award_year_for(publish_date)
         if video_award_year != award_year:
             logger.info("Skipped %s: Video year (%s) does not match active year (%s).",
                         video_id, video_award_year, award_year)
-            return False
+            return result
 
         # Save to database initially as unprocessed (processed=0)
         added = add_new_release(video_id=video_id, original_url=url, message_id=message_id, msg_time=msg_time)
         if added is AddResult.DUPLICATE:
-            return False
+            return result
 
         # Check for existing playlist for this specific year
         playlist_id = get_playlist_id_for_year(award_year)
@@ -100,16 +137,15 @@ def _process_release_url(url: str, video_id: str, message_id: str, msg_time: dat
             playlist_id = create_releases_playlist(award_year)
             if playlist_id:
                 save_new_playlist(award_year, playlist_id)
+                result.new_playlist_id = playlist_id
 
         # Add video and mark as processed
         if playlist_id:
             success = add_video_to_playlist(playlist_id, video_id)
             if success:
                 mark_release_processed(video_id)
-                return True
-
-        return False
+                result.added = True
 
     except Exception as ex:
         logger.error("Failed to process release %s: %s", video_id, ex)
-        return False
+    return result

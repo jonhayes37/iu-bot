@@ -62,6 +62,7 @@ def _sent_message(message_id: int | None = None) -> MagicMock:
     message.id = message_id or next_id()
     message.edit = AsyncMock()
     message.delete = AsyncMock()
+    message.pin = AsyncMock()
     return message
 
 

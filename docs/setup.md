@@ -39,7 +39,7 @@ relies on, and what breaks without each:
 | View Channels, Read Message History | Reading messages, fetching old ones, and `/backfill-new-releases` |
 | Send Messages, Embed Links, Attach Files | Replies, embeds, GIFs and the exported text files |
 | Add Reactions | The reaction on a release link that reached the playlist |
-| Manage Messages (and Pin Messages, if your server lists it separately) | Deleting messages in `#roles`; pinning the Listen Game turn order |
+| Manage Messages (and Pin Messages, if your server lists it separately) | Deleting messages in `#roles`; pinning the Listen Game turn order and each year's releases playlist |
 | Manage Roles | Giving `Trainee` and `Listen Game Player`, and the self-assign roles in `#roles` |
 | Manage Events | Setting an event's end time from the `[1h 30m]` prefix |
 | Create Public Threads, Send Messages in Threads | The thread opened shortly before an event |
@@ -71,7 +71,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | `merch-booth` | `/check-balance`, `/view-merch`, `/purchase`, `/purchase-history` only work here |
 | `listen-game` | Every Listen Game command only works here |
 | `tournaments` | Bracket images and matchup polls |
-| `new-releases` | YouTube links posted here are added to the yearly playlist |
+| `new-releases` | YouTube links posted here are added to the yearly playlist; the bot posts and pins the link to each new one |
 | `community-events` | Event announcements, the K-Potpourri picks button and the start-of-event threads |
 | `watch-parties` | The K-Potpourri picks reminder |
 | `sandbox` | `/set-status` only works here |

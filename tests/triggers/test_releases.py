@@ -6,12 +6,13 @@ import threading
 from datetime import datetime, timezone
 from unittest import mock
 
+import discord
 import pytest
 
 from config import EMOJI_IU, Database
 from db.releases import add_new_release, get_playlist_id_for_year, mark_release_processed, save_new_playlist
 from services.youtube import QuotaExceededError, YouTubeUnavailableError
-from triggers.releases import _process_release_url, store_new_release, store_new_releases
+from triggers.releases import ReleaseResult, _process_release_url, store_new_release, store_new_releases
 
 VIDEO_A, VIDEO_B = "aaaaaaaaaa1", "bbbbbbbbbb2"
 POSTED = datetime(2026, 3, 17, 15, 0, tzinfo=timezone.utc)
@@ -116,6 +117,73 @@ class TestStoringALink:
 
         assert sorted(_rows(query)) == [(VIDEO_A, 1), (VIDEO_B, 1)]
         message.add_reaction.assert_awaited_once()
+
+
+class TestAnnouncingANewPlaylist:
+    """The release that starts a new year's playlist also gets its link posted and pinned."""
+
+    @pytest.fixture(name="pinnable")
+    def _pinnable(self, post):
+        """A message with a release, in a channel whose posts are the returned `sent` message."""
+        message = post(_url(VIDEO_A))
+        sent = mock.MagicMock(spec=discord.Message, pin=mock.AsyncMock())
+        message.channel.send = mock.AsyncMock(return_value=sent)
+        return message, sent
+
+    async def test_the_link_is_posted_in_the_same_channel_and_pinned(self, pinnable):
+        message, sent = pinnable
+
+        await store_new_release(message)
+
+        message.channel.send.assert_awaited_once_with(
+            "🎶 **The 2026 releases playlist is here!**\n"
+            "New releases posted in this channel from December 1, 2025 to November 30, 2026 are added to it: "
+            "https://www.youtube.com/playlist?list=PL2026")
+        sent.pin.assert_awaited_once_with(reason="2026 releases playlist")
+        message.add_reaction.assert_awaited_once_with(EMOJI_IU)
+
+    async def test_it_is_only_posted_when_the_playlist_is_created(self, post):
+        first, second = post(_url(VIDEO_A)), post(_url(VIDEO_B))
+
+        await store_new_releases([first, second])
+        third = post(_url("ccccccccccc"))
+        await store_new_release(third)
+
+        assert [len(message.channel.sent) for message in (first, second, third)] == [1, 0, 0]
+
+    async def test_no_playlist_no_post(self, post, youtube):
+        youtube.create.return_value = None
+        message = post(_url(VIDEO_A))
+
+        await store_new_release(message)
+
+        assert not message.channel.sent
+
+    @pytest.mark.parametrize("failure", [{"return_value": False},
+                                         {"side_effect": QuotaExceededError(ValueError("quotaExceeded"))}])
+    async def test_it_is_posted_even_if_the_video_then_cannot_be_added(self, post, youtube, failure):
+        youtube.add.configure_mock(**failure)
+        message = post(_url(VIDEO_A))
+
+        await store_new_release(message)
+
+        assert "list=PL2026" in message.channel.sent[0].content
+        message.add_reaction.assert_not_awaited()
+
+    @pytest.mark.parametrize("step, logged", [
+        ("send", "Could not post the 2026 releases playlist, so post and pin it by hand "
+                 "(https://www.youtube.com/playlist?list=PL2026)"),
+        ("pin", "Could not pin the 2026 releases playlist, so pin it by hand.")])
+    async def test_a_failure_is_logged_and_the_release_is_still_marked(self, pinnable, caplog, step, logged):
+        message, sent = pinnable
+        refused = discord.Forbidden(mock.Mock(status=403, reason="x"), "Missing Permissions")
+        (message.channel.send if step == "send" else sent.pin).side_effect = refused
+
+        with caplog.at_level(logging.ERROR, logger="iu-bot"):
+            await store_new_release(message)
+
+        assert logged in caplog.text
+        message.add_reaction.assert_awaited_once_with(EMOJI_IU)
 
 
 class TestDuplicatesAndRetries:
@@ -307,11 +375,11 @@ class TestProcessReleaseUrl:
         with caplog.at_level(logging.ERROR, logger="iu-bot"):
             result = _process_release_url(_url(VIDEO_A), VIDEO_A, "1", POSTED, 2026, POSTED)
 
-        assert result is False
+        assert result == ReleaseResult(added=False, new_playlist_id=None)
         assert "Failed to process release aaaaaaaaaa1: disk full" in caplog.text
 
     def test_a_processed_link_is_not_processed_again(self):
-        assert _process_release_url(_url(VIDEO_A), VIDEO_A, "1", POSTED, 2026, POSTED) is True
+        assert _process_release_url(_url(VIDEO_A), VIDEO_A, "1", POSTED, 2026, POSTED).added
         mark_release_processed(VIDEO_A)
 
-        assert _process_release_url(_url(VIDEO_A), VIDEO_A, "2", POSTED, 2026, POSTED) is False
+        assert not _process_release_url(_url(VIDEO_A), VIDEO_A, "2", POSTED, 2026, POSTED).added

@@ -385,6 +385,8 @@ award year, named like "2026 K-Pop Releases". She reacts to your message when a 
 is added. A video only counts if it was published in the same award year as your post (an award year
 runs from December 1 to November 30). Duplicates are ignored.
 
+The first video of a new award year starts that year's playlist, and IU posts the link in the channel and pins it.
+
 | Command | Who | Description |
 | --- | --- | --- |
 | `/backfill-new-releases start_date` | Admin | Scans `#new-releases` from a date (`YYYY-MM-DD`) and adds any links that were missed |
