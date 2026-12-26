@@ -3,7 +3,8 @@
 Two kinds live here:
 
 * Safety nets (autouse): every test starts with no configuration and no HMA categories held in
-  memory, and can't reach the real YouTube API or launch Chromium by accident.
+  memory, can't reach the real YouTube API or launch Chromium by accident, and must close every database
+  connection it opens.
 * Tools tests ask for by name: temporary databases, a query helper, frozen time, and factories
   for the Discord objects the bot works with.
 """
@@ -22,6 +23,7 @@ from db.initialize import initialize_databases
 from services import youtube
 from services.hma_categories import forget_categories
 from testsupport import fakes
+from testsupport.leaks import no_unclosed_databases
 from ui import bracket_renderer
 
 # Everything the bot reads from the environment (see config.py)
@@ -38,6 +40,13 @@ def _clean_environment(monkeypatch):
     """
     for variable in _CONFIG_VARIABLES + tuple(db.env_var for db in Database):
         monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_unclosed_databases():
+    """Fails a test that leaves a SQLite connection open, whether the code or the test itself opened it."""
+    with no_unclosed_databases():
+        yield
 
 
 @pytest.fixture(autouse=True)

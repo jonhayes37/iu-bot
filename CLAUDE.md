@@ -24,7 +24,8 @@ Outside `iu/`, `stats/` is a separate package (imported as `stats.common...`, ru
 ```bash
 uv sync                    # create .venv from uv.lock (runtime deps + dev tools); install uv: https://docs.astral.sh/uv/
 uv run pylint iu tests stats  # lint the code, the tests and stats/ (config in .pylintrc, max line 120; run from the repo root)
-uv run pytest --cov=iu     # tests; CI then requires coverage >= 98% (lines and branches)
+uv run pytest tests/db/test_lists.py  # while editing: only the test files for what you changed (seconds)
+uv run pytest -n 4 --cov=iu  # once at the end: the whole suite in 4 processes; CI then requires coverage >= 95% (lines and branches)
 uv add <package>           # add a runtime dependency (edits pyproject.toml and uv.lock); add --dev for a dev tool
 uv lock --upgrade          # refresh the transitive versions only: direct deps are pinned with ==, so bump those in pyproject.toml (docs/playbook.md 1.9)
 make upgrade-deps         # re-pin every outdated direct dependency, then uv lock --upgrade; upgrade-deps-dry-run only lists
@@ -35,7 +36,7 @@ uv run python iu/main.py   # run locally (needs env vars below)
 
 Dependencies are managed with uv: direct dependencies live in [pyproject.toml](pyproject.toml) (`[project] dependencies`, and the `dev` group for pylint/pytest/etc.), and `uv.lock` pins every transitive version. **Commit `uv.lock` with any change to `pyproject.toml`.** There is no `requirements.txt`. The Docker image installs only the runtime dependencies from the lock (`uv sync --frozen --no-dev`). There is no Dependabot: upgrade with `make upgrade-deps` (which also moves `playwright`), and check the Dockerfile's base image and `uv` pin and the CI action versions by hand. After upgrading `playwright`, build the image and render a bracket, since the wheel and the Chromium the image downloads must match and CI never launches Chromium.
 
-CI ([.github/workflows/ci.yaml](.github/workflows/ci.yaml)) runs on every PR and every push to `main`: `uv sync --frozen`, pylint, pytest with coverage, `coverage report --fail-under=98` (which runs even if the tests fail), and a `pip-audit` scan of the locked runtime dependencies.
+CI ([.github/workflows/ci.yaml](.github/workflows/ci.yaml)) runs on every PR and every push to `main`, as two jobs at the same time after `uv sync --frozen`: `lint` (pylint, then a `pip-audit` scan of the locked runtime dependencies) and `test` (pytest with coverage in one process per CPU, then `coverage report --fail-under=95`, which runs even if the tests fail).
 
 Deploying, Unraid and logs are covered in [docs/playbook.md](docs/playbook.md). The end of year season (the order of the commands, stats scripts and videos, the ballot name rules, and what went wrong in 2026) is in [docs/end-of-year.md](docs/end-of-year.md): read it before helping with any end of year step, and update it when the process changes. Setup facts (Discord app, required channels/roles, settings) are in [docs/setup.md](docs/setup.md), YouTube credentials and quota in [docs/youtube.md](docs/youtube.md), and database inspection, permissions, backups and adding a new database in [docs/databases.md](docs/databases.md). Keep them in step with changes: a new channel or role name goes in `config.py` and `docs/setup.md`; a new database goes in `docs/databases.md`.
 
@@ -81,17 +82,19 @@ Read through `config.py` (never call `os.getenv` elsewhere): `DISCORD_TOKEN`, `D
 
 ## Testing
 
-`pytest`, `pytest-asyncio` (`asyncio_mode = "auto"`, so `async def test_...` just works), `pytest-cov`, `freezegun` and `parameterized` are the tools, all in the `dev` group. **Every package under `iu/` is tested** (about 1,900 tests, near 100% line and branch coverage), mirroring the layout below. [pyproject.toml](pyproject.toml) sets `testpaths = ["tests"]`, `--import-mode=importlib`, `pythonpath = ["iu", "tests", "."]` (so `from db.x import ...`, `from testsupport.fakes import ...` and `from stats.common... import ...` all resolve) and the coverage settings (`source = iu`, `branch = true`, omitting `main.py` and `scripts/`).
+`pytest`, `pytest-asyncio` (`asyncio_mode = "auto"`, so `async def test_...` just works), `pytest-cov`, `pytest-xdist`, `freezegun` and `parameterized` are the tools, all in the `dev` group. **Every package under `iu/` is tested** (about 3,000 tests, near 100% line and branch coverage), mirroring the layout below. [pyproject.toml](pyproject.toml) sets `testpaths = ["tests"]`, `--import-mode=importlib`, `pythonpath = ["iu", "tests", "."]` (so `from db.x import ...`, `from testsupport.fakes import ...` and `from stats.common... import ...` all resolve) and the coverage settings (`source = iu`, `branch = true`, omitting `main.py` and `scripts/`).
 
-An unclosed SQLite connection or file surfaces as an unraisable `ResourceWarning`, which `filterwarnings` in [pyproject.toml](pyproject.toml) turns into a test failure, so leaks in `db/` code can't slip in. (`with sqlite3.connect(...)` only commits; wrap it in `contextlib.closing(...)` or use `db_connection`.)
+**Don't wait on the whole suite after every edit.** While working, run only the test files for the modules you changed (tests mirror `iu/`, see below), without `-n`: starting processes costs a second or two. Once the change is finished, run the whole suite with `-n 4 --cov=iu` once, at the same time as `pylint iu tests stats`; together they take about a minute (the tests alone take about 30 seconds). More than 4 processes isn't faster on the admin's Mac. Tests run in any order and in separate processes, so a test must never rely on another one having run, or write outside `tmp_path`.
 
-CI should be green: it runs the whole suite (about 20 seconds) and requires 98% coverage, counting both outcomes of every branch, so new code needs tests for its `if`s as well as its lines. **When you add or change behaviour, add or update its tests in the same change.** Tests describe intended behaviour; if a test uncovers a bug, fix the code rather than encoding the bug (or mark it `xfail(strict=True)` with the reason until it is fixed).
+A test that leaves a SQLite connection open fails, and the message names the file (`_no_unclosed_databases` in `tests/conftest.py`, which checks every `sqlite3.connect(...)` made during the test), so leaks in `db/` code can't slip in. (`with sqlite3.connect(...)` only commits; wrap it in `contextlib.closing(...)` or use `db_connection`.) Other unclosed files aren't checked.
+
+CI should be green: it runs the whole suite and requires 95% coverage, counting both outcomes of every branch, so new code needs tests for its `if`s as well as its lines. **When you add or change behaviour, add or update its tests in the same change.** Tests describe intended behaviour; if a test uncovers a bug, fix the code rather than encoding the bug (or mark it `xfail(strict=True)` with the reason until it is fixed).
 
 ### Shared fixtures and helpers
 
 [tests/conftest.py](tests/conftest.py) holds the fixtures and [tests/testsupport/fakes.py](tests/testsupport/fakes.py) the fake Discord objects. Check them before writing new helpers.
 
-**Safety nets (autouse, nothing to ask for):** every test starts with the bot's environment variables cleared (no real `.env`, no real database paths) and no HMA categories held in memory (a test that changes the categories directly in the database after they've been read calls `forget_categories()`); using the real YouTube API raises `AssertionError`; launching Chromium is refused (`render_html_to_image` then returns `None`, like a render failure).
+**Safety nets (autouse, nothing to ask for):** every test starts with the bot's environment variables cleared (no real `.env`, no real database paths) and no HMA categories held in memory (a test that changes the categories directly in the database after they've been read calls `forget_categories()`); a database connection left open fails the test; using the real YouTube API raises `AssertionError`; launching Chromium is refused (`render_html_to_image` then returns `None`, like a render failure).
 
 **Tools to ask for by name:**
 

@@ -47,7 +47,7 @@ December 13), and the bot had an outage just before the December 1 deadline.
 1. **Upgrade and deploy now, not in December.** Run `make upgrade-deps`, then the checks, then build, deploy and
    verify ([playbook 1.2 and 1.5 to 1.9](playbook.md#19-upgrade-the-dependencies)). After that, deploy only fixes
    until January.
-2. **Check that CI is green on `main`.** The full suite runs in about 45 seconds (`uv run pytest --cov=iu`).
+2. **Check that CI is green on `main`.** The full suite runs in about 30 seconds (`uv run pytest -n 4 --cov=iu`).
 3. **Check the backups**: there should be a recent Appdata Backup, and a copy off the NAS
    ([databases.md](databases.md#the-scheduled-backup-unraid)).
 4. **Gather last year's video files** in one folder on the PC:

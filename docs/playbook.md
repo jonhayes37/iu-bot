@@ -45,7 +45,7 @@ Before every commit:
 
 ```bash
 uv run pylint iu tests stats  # must exit 0, CI fails on any message
-uv run pytest --cov=iu        # the whole suite, under a minute; CI requires 98% coverage
+uv run pytest -n 4 --cov=iu   # the whole suite, about 30 seconds; CI requires 95% coverage
 ```
 
 Changing a dependency: `uv add <package>` (or edit `pyproject.toml` and run `uv lock`), then commit
@@ -77,7 +77,7 @@ git push -u origin short-description-of-change
 ```
 
 Open a pull request on GitHub (or run `gh pr create` if you have the GitHub CLI). CI runs
-automatically and checks four things: `pylint iu tests stats`, the tests, the 98% coverage minimum, and
+automatically and checks four things: `pylint iu tests stats`, the tests, the 95% coverage minimum, and
 a `pip-audit` scan of the runtime dependencies.
 
 CI should be green before you merge. If the tests fail, fix the code or the test rather than merging
@@ -216,7 +216,7 @@ branch (step 1.1).
 3. Review what changed: `git diff pyproject.toml uv.lock`. Major version bumps (for example a
    formatter going from 8 to 9) can change behaviour, so read those.
 
-4. Run the checks (step 1.2): `uv run pylint iu tests stats` and `uv run pytest --cov=iu`. Then commit
+4. Run the checks (step 1.2): `uv run pylint iu tests stats` and `uv run pytest -n 4 --cov=iu`. Then commit
    `pyproject.toml` and `uv.lock` together; CI installs with `--frozen` and fails if they disagree.
 
 **If Playwright was upgraded, test the image.** The Python package and the Chromium the image

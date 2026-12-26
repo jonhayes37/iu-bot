@@ -4,14 +4,10 @@ on:
   push:
     branches: [main]
 
+# The jobs run at the same time, so a run takes as long as the slowest one
 jobs:
-  ci:
+  lint:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: [3.14]
-      fail-fast: true
-
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
@@ -30,18 +26,34 @@ jobs:
         run: |
           uv run --frozen pylint iu tests stats
 
-      - name: Unit test
-        run: uv run --frozen pytest --cov=iu
-
-      # Runs even when the tests fail, so a failing run reports both problems at once.
-      - name: Testing coverage
-        if: ${{ !cancelled() }}
-        run: |
-          uv run --frozen coverage report --fail-under=95
-
       # Known-vulnerability scan of what production installs (the locked runtime dependencies).
       - name: Audit dependencies
         if: ${{ !cancelled() }}
         run: |
           uv export --frozen --no-dev --no-emit-project --no-hashes -o requirements-audit.txt
           uvx pip-audit --no-deps --disable-pip -r requirements-audit.txt
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: '3.14'
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # One process per CPU the runner has
+      - name: Unit test
+        run: uv run --frozen pytest -n auto --cov=iu
+
+      # Runs even when the tests fail, so a failing run reports both problems at once.
+      - name: Testing coverage
+        if: ${{ !cancelled() }}
+        run: |
+          uv run --frozen coverage report --fail-under=95
