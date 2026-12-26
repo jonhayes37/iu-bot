@@ -41,9 +41,14 @@ def _heading(clue: Clue) -> str:
 def _ruling_line(snapshot: Snapshot, answer: Answer) -> str:
     """How one player did: ✅ Alex +600."""
     mark = "✅" if answer.ruling is Ruling.RIGHT else "❌"
-    said = f" said “{discord.utils.escape_markdown(answer.response or NO_ANSWER)}”" if snapshot.clue.is_final else ""
-    points = f" {answer.points:+}" if answer.points else ""
-    return f"{mark} {_bold(snapshot.name(answer.user_id))}{said}{points}"
+    who = _said(snapshot, answer) if snapshot.clue.is_final else _bold(snapshot.name(answer.user_id))
+    return f"{mark} {who}{f' {answer.points:+}' if answer.points else ''}"
+
+
+def _said(snapshot: Snapshot, answer: Answer) -> str:
+    """What a player answered in the Final."""
+    response = discord.utils.escape_markdown(answer.response or NO_ANSWER)
+    return f"{_bold(snapshot.name(answer.user_id))} said “{response}”"
 
 
 # --- What players see --------------------------------------------------------------------------
@@ -76,7 +81,8 @@ def clue_embed(snapshot: Snapshot, answer_by: datetime | None = None) -> discord
     if clue.status is ClueStatus.DONE:
         lines += [f"**Answer: {clue.answer}**"] if snapshot.ruled else ["Nobody got it.", f"**Answer: {clue.answer}**"]
     elif clue.status is ClueStatus.JUDGING:
-        lines += _queue_lines(snapshot)
+        # In the Final, players only see an answer once the host has judged it
+        lines += [] if clue.is_final else _queue_lines(snapshot)
     elif clue.is_final:
         lines.append(f"⏳ Answer {discord.utils.format_dt(answer_by, 'R')}." if answer_by else "⏳ Send your answer.")
         lines.append("You can change it until then.")
@@ -102,8 +108,6 @@ def _queue_lines(snapshot: Snapshot) -> list[str]:
     """Who is answering, and who is after them."""
     first, *others = snapshot.waiting
     name = _bold(snapshot.name(first.user_id))
-    if snapshot.clue.is_final:
-        return [f"📝 {name} said “{discord.utils.escape_markdown(first.response or NO_ANSWER)}”…"]
     if first.wager is not None:
         return [f"🎤 {name} is up, for **{first.wager}**."]
     lines = [f"🎤 {name} is up!"]
@@ -178,7 +182,7 @@ def _next_step(snapshot: Snapshot) -> list[str]:
             if clue.is_daily_double else ""
         return [f"{wager}Read it out (and play any clip), then post it."]
     if clue.status is ClueStatus.JUDGING:
-        return _queue_lines(snapshot)
+        return _final_answers(snapshot) if clue.is_final else _queue_lines(snapshot)
     if clue.is_final:
         return _final_progress(snapshot)
     if clue.status is ClueStatus.WAGERING:
@@ -186,6 +190,14 @@ def _next_step(snapshot: Snapshot) -> list[str]:
     tried = [f"Already tried: {', '.join(snapshot.name(answer.user_id) for answer in snapshot.ruled)}."] \
         if snapshot.ruled else []
     return ["🔔 The buzzers are open.", *tried]
+
+
+def _final_answers(snapshot: Snapshot) -> list[str]:
+    """Every answer to the Final: those judged, then the one the buttons are for, then the rest."""
+    current, *later = snapshot.waiting
+    return ["**Answers:** (players see each one after you judge it)",
+            *(_ruling_line(snapshot, answer) for answer in snapshot.ruled),
+            f"👉 {_said(snapshot, current)}", *(f"▫️ {_said(snapshot, answer)}" for answer in later)]
 
 
 def _final_progress(snapshot: Snapshot) -> list[str]:

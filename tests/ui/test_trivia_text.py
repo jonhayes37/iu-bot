@@ -10,6 +10,7 @@ from db.trivia import Ruling
 from testsupport.trivia import (
     ALEX, BO, CAI, buzzed, clue_id, open_clue, opened_final, rule_all, skip_to, started_game
 )
+from ui.trivia import MAX_FINAL_ANSWER_LENGTH
 from ui.trivia_text import clue_embed, hearts_announcement, lobby_embed, panel_embed, standings_embed
 
 
@@ -97,7 +98,7 @@ class TestFinalClue:
 
         assert text.startswith("🏁 Final: The Final category") and "Final question" not in text
 
-    def test_the_countdown_and_then_the_answers_one_at_a_time(self, game_id, execute):
+    def test_the_countdown_and_then_each_answer_once_it_is_judged(self, game_id, execute):
         clue = opened_final(execute, Database.TRIVIA, game_id, {BO: 100, CAI: 200})
         db.save_response(clue, BO, "Guess_Bo")
         until = datetime(2026, 12, 26, tzinfo=timezone.utc)
@@ -105,11 +106,13 @@ class TestFinalClue:
         assert "⏳ Send your answer." in _clue(game_id) and "Guess" not in _clue(game_id)
 
         db.lock_answers(clue)
-        text = _clue(game_id)
-        assert "\n⏳ Time is up!\n📝 **Bo** said “Guess\\_Bo”…" in text
-        assert "Cai" not in text and "Final answer" not in text and "100" not in text
+        assert _clue(game_id).endswith("Final question\n\n⏳ Time is up!")
 
-        rule_all(game_id, Ruling.RIGHT, Ruling.WRONG)
+        rule_all(game_id, Ruling.RIGHT)
+        text = _clue(game_id)
+        assert text.endswith("⏳ Time is up!\n✅ **Bo** said “Guess\\_Bo” +100") and "Final answer" not in text
+
+        rule_all(game_id, Ruling.WRONG)
         text = _clue(game_id)
         assert r"✅ **Bo** said “Guess\_Bo” +100" in text and "❌ **Cai** said “(no answer)” -200" in text
         assert text.endswith("**Answer: Final answer**") and "Time is up" not in text
@@ -168,8 +171,31 @@ class TestPanel:
         assert "0 - Alex\n\nWaiting for: Alex, Cai.\nThe answers lock when time is up" in _panel(game_id)
 
         db.lock_answers(clue)
-        rule_all(game_id, *[Ruling.RIGHT] * 3)
+        assert ("after you judge it)\n👉 **Alex** said “(no answer)”\n▫️ **Bo** said “x”\n"
+                "▫️ **Cai** said “(no answer)”\n") in _panel(game_id)
+        rule_all(game_id, Ruling.WRONG)
+        assert "❌ **Alex** said “(no answer)”\n👉 **Bo** said “x”\n▫️ **Cai**" in _panel(game_id)
+        rule_all(game_id, *[Ruling.RIGHT] * 2)
         assert "That was the Final." in _panel(game_id)
+
+
+def test_the_longest_final_fits_in_one_post(databases, execute):
+    databases(Database.TRIVIA)
+    players = range(1, 9)
+    game_id = started_game(*players)
+    execute(Database.TRIVIA, "UPDATE trivia_players SET name = ?", "n" * 32)
+    execute(Database.TRIVIA, "UPDATE trivia_clues SET clue = ?, answer = ?, media = ?, category = ? WHERE round = 3",
+            "c" * 1000, "a" * 300, "m" * 300, "g" * 40)
+    clue = opened_final(execute, Database.TRIVIA, game_id, dict.fromkeys(players, 1000))
+    for user_id in players:
+        db.save_response(clue, user_id, "r" * MAX_FINAL_ANSWER_LENGTH)
+    db.lock_answers(clue)
+    longest = [len(_panel(game_id))]
+    for _ in players:
+        rule_all(game_id, Ruling.WRONG)
+        longest += [len(_panel(game_id)), len(_clue(game_id))]
+
+    assert max(longest) <= 4096
 
 
 def test_the_panel_lists_who_has_joined_before_the_start(databases):

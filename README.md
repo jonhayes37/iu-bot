@@ -463,7 +463,8 @@ buzzers and the scores.
    more. A wrong answer loses the wager.
 6. **The Final.** Everyone wagers in secret (up to their score, or 1000 if that's more). Once the host posts the clue,
    players have 60 seconds to type an answer, which they can change until time is up. The answers then lock by
-   themselves, or earlier if the host locks them. The host judges one player at a time, from the lowest score up.
+   themselves, or earlier if the host locks them. The host judges one player at a time, from the lowest score up,
+   and each answer is shown to everyone once it has been judged.
 7. **Finish.** IU posts the results and pays the hearts (or not, for a practice game), and announces them in
    `#dispatch-news`. Players who are level share the higher prize.
 
