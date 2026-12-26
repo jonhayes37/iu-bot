@@ -400,17 +400,35 @@ IU adds some extras to Discord's scheduled events:
 - **Start-of-event thread.** About 15 minutes before an event begins, IU opens a thread for it
   in `#community-events` and pings everyone who RSVP'd (if anyone did). A repeating event gets a
   thread for each date.
-- **K-Potpourri picks reminder.** For an event with "K-Potpourri" in its name, IU posts in
-  `#watch-parties` on the Wednesday before at 3pm (Toronto time), pinging the `Watch Parties` role to
-  add their picks to the linked spreadsheet by the end of Friday. If the event is created later that
-  week, or IU was offline, the reminder goes out as soon as possible, up to the end of Friday. Each
-  date gets one reminder.
+- **K-Potpourri picks.** For an event named "K-Potpourri" and its number (like `K-Potpourri 37`), IU also
+  posts a button for sending picks under the announcement; see [Potpourri playlists](#potpourri-playlists).
+- **K-Potpourri picks reminder.** IU posts in `#watch-parties` on the Wednesday before at 3pm (Toronto
+  time), pinging the `Watch Parties` role to submit their picks by the end of Friday, with a link to the
+  button. If the event is created later that week, or IU was offline, the reminder goes out as soon as
+  possible, up to the end of Friday. Each date gets one reminder, and there is none once the playlist is made.
 
 ## Potpourri playlists
 
+**Sending picks.** Press **Submit Your Picks** on the K-Potpourri post in `#community-events` and enter up to 25
+YouTube links, one per line, in the order you want them played. Please keep each video under 10 minutes (IU
+doesn't check). Press it again to change them, or send an empty
+form to withdraw them. Picks stay open until the playlist is made.
+
+If any line has a problem, nothing is saved, and a button reopens the form with what you typed. A line is
+refused when it isn't exactly one YouTube video link, the video is private or deleted, someone else (or you, on
+another line) already picked it this time, or it was in one of the last 5 playlists. A video from an older
+playlist is accepted, and IU tells you which K-Potpourri it was in.
+
+Whenever someone sends, changes or withdraws picks, IU DMs the admin with how many videos each member has sent.
+
 | Command | Who | Description |
 | --- | --- | --- |
-| `/create-potpourri-playlist file playlist_title` | Admin | Upload a CSV (a name column and a link column) and IU builds an unlisted YouTube playlist. Songs are interleaved so each person's picks are spread out, and repeated videos are skipped. Any link that couldn't be added is listed afterwards |
+| `/create-potpourri-playlist [number] [playlist_title]` | Admin | Shows you who sent picks, lets you choose members to skip, and makes an unlisted YouTube playlist. It uses the earliest unfinished K-Potpourri and the title "K-Potpourri 37" unless you say otherwise. Making it closes the picks |
+
+Members take turns in a fixed order (`POTPOURRI_ORDER` in [iu/config.py](iu/config.py)). Anyone not in it goes
+last, in a random order that stays the same for the whole playlist, and IU gives you the lines to add for next
+time. Videos in the playlist then count as played; a skipped member's picks, and videos YouTube refused, don't.
+If YouTube's daily limit stops it partway, run the command again after it resets to carry on.
 
 ## Bot status
 

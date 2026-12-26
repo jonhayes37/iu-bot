@@ -1,6 +1,6 @@
 # Databases
 
-The bot keeps everything it remembers in eleven small SQLite files. This guide covers what is in
+The bot keeps everything it remembers in twelve small SQLite files. This guide covers what is in
 them, how to look inside, how to fix their file permissions, how to back them up and restore them,
 and how to add a new one. Settings and paths are in the [setup guide](setup.md); deploying and
 Unraid are in the [playbook](playbook.md).
@@ -16,6 +16,7 @@ example `/mnt/user/appdata/iu-bot`).
 | `listen_game.db` | The Listen Game: games, players, rounds, songs and rankings | `listen_games`, `listen_players`, `listen_rounds`, `listen_submissions`, `listen_round_rankings` |
 | `tournaments.db` | Bracket tournaments, votes and voting rewards | `tournaments`, `tournament_entrants`, `tournament_matches`, `tournament_votes`, `tournament_rewards_ledger` |
 | `lists.db` | List events and members' submissions | `list_events`, `list_submissions` |
+| `potpourri.db` | K-Potpourri: each one's picks post and playlist, members' picks, and the videos of every playlist (which decide what counts as already played) | `potpourri_events`, `potpourri_picks`, `potpourri_playlist_videos` |
 | `releases.db` | Links posted in `#new-releases` and the yearly playlists | `new_releases`, `youtube_playlists` |
 | `roles.db` | The self-assign roles, their aliases and the `#roles` messages | `role_categories`, `assignable_roles`, `role_aliases`, `display_messages` |
 | `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics). Also each year's final Top 100 and who its songs count for | `eoy_top_songs`, `eoy_list_songs`, `eoy_top_100`, `eoy_top_100_artists` |
@@ -73,6 +74,8 @@ Only read (`SELECT`) while the bot is running.
 | The saved status | `bot.db` | `SELECT * FROM statuses ORDER BY id DESC LIMIT 3;` |
 | Event dates whose reminder thread was posted, one row per event ID and start time (delete a row to have it posted again) | `bot.db` | `SELECT * FROM notified_events ORDER BY notified_at DESC LIMIT 5;` |
 | K-Potpourri dates whose picks reminder was posted (delete a row to have it posted again, if it's still before the end of that Friday) | `bot.db` | `SELECT * FROM potpourri_reminders ORDER BY event_date DESC LIMIT 5;` |
+| Everyone's picks for a K-Potpourri | `potpourri.db` | `SELECT user_id, position, title, video_id FROM potpourri_picks WHERE number = 37 ORDER BY user_id, position;` |
+| K-Potpourri videos played more than once | `potpourri.db` | `SELECT video_id, MAX(title), GROUP_CONCAT(number) FROM potpourri_playlist_videos WHERE status = 'added' GROUP BY video_id HAVING COUNT(*) > 1;` |
 | All-time points per song (25 for a 1st place, 1 for a 25th) | `top_songs.db` | `SELECT artist, title, SUM(26 - position) AS points FROM eoy_list_songs WHERE section = 'top_25' GROUP BY artist, title ORDER BY points DESC LIMIT 25;` |
 | HMA wins per artist, under their own name | `hmas.db` | `SELECT a.artist, COUNT(*) AS wins FROM hma_winners AS w JOIN hma_nominee_artists AS a ON a.award_year = w.award_year AND a.category_id = w.category_id AND a.nominee_name = w.winner_name WHERE a.relation = 'credited' GROUP BY a.artist ORDER BY wins DESC;` |
 | HMA wins per group, counting its members and sub-units | `hmas.db` | the same query without the `WHERE` |
@@ -129,7 +132,7 @@ need to edit them there.
 
 ## Back up and restore
 
-Back up **the whole data folder**: all eleven `.db` files, and `token.json`.
+Back up **the whole data folder**: all twelve `.db` files, and `token.json`.
 
 ### One consistent copy (recommended)
 
@@ -184,7 +187,7 @@ commands above, which are for one-off copies and for checking. Its settings:
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Backup type | Stop, backup, start for each container | The container is stopped while its folder is copied, so all eleven databases are captured at the same moment (the consistent copy described above). |
+| Backup type | Stop, backup, start for each container | The container is stopped while its folder is copied, so all twelve databases are captured at the same moment (the consistent copy described above). |
 | Schedule | Daily at 04:00 | The quietest time of day; the bot is offline for only a moment. The Listen Game resumes anything interrupted after a restart. |
 | Destination | `/mnt/user/backups/` | The `backups` share is set to **Array** only, so backups are on parity-protected disks, not on the cache SSD that holds the live data. |
 | Retention | Delete after 7 days, keep at least 3 | Bounds the space used. |

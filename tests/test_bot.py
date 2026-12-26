@@ -21,6 +21,7 @@ from ui.hma_nominations import HMANominationsButton, NominationPageButton
 from ui.hma_suggestions import HMASuggestButton
 from ui.listen_game import JoinGameView
 from ui.lists import SubmitListButton
+from ui.potpourri import SubmitPicksButton
 from ui.secret_poll import SecretVoteButton
 from testsupport import fakes
 
@@ -147,7 +148,7 @@ class TestStartup:
 
         assert set(started.add_dynamic_items.call_args.args) == {
             SubmitListButton, Top25Button, HallOfFameNominationButton, HallOfFameVoteButton, HMAVoteButton,
-            HMASuggestButton, SecretVoteButton, HMANominationsButton, NominationPageButton}
+            HMASuggestButton, SecretVoteButton, HMANominationsButton, NominationPageButton, SubmitPicksButton}
 
     async def test_the_join_button_survives_a_restart(self, started):
         await started.setup_hook()

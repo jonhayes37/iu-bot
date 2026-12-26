@@ -1,16 +1,13 @@
 """UI components and validation logic for list submissions."""
 
-import logging
 import discord
-from config import admin_user_id
 from db.lists import SaveOutcome, get_event_details, save_submission, get_user_submission
 from db.merch import check_user_owns_item
+from services.admin_dm import dm_admin
 from ui.base import SafeModal, report_interaction_error, reports_errors
 from ui.fix_list import FixListView
 from utils.discord_files import text_file
 from utils.validation import sanitize_list
-
-logger = logging.getLogger('iu-bot')
 
 # Discord refuses to open a form whose placeholder is longer than this
 MAX_PLACEHOLDER_LENGTH = 100
@@ -111,17 +108,8 @@ class DynamicListModal(SafeModal):
         await interaction.response.send_message(msg, ephemeral=True)
 
         # Notify admin
-        try:
-            admin_user = interaction.client.get_user(admin_user_id()) or \
-                await interaction.client.fetch_user(admin_user_id())
-            if admin_user:
-                action = "updated" if previous_lines else "submitted"
-                await admin_user.send(f"📥 **{username}** {action} their list for **{self.event_name}**!")
-        except discord.Forbidden:
-            logger.warning("Could not DM admin (ID: %s) about list submission. DMs might be closed.",
-                           admin_user_id())
-        except discord.HTTPException as ex:
-            logger.error("Failed to send admin notification DM: %s", ex)
+        action = "updated" if previous_lines else "submitted"
+        await dm_admin(interaction.client, f"📥 **{username}** {action} their list for **{self.event_name}**!")
 
     async def _hand_back(self, interaction: discord.Interaction, text: str):
         """Refuses the list, with a button to reopen the form as they left it and the text attached as a backup."""

@@ -69,6 +69,7 @@ ENV DATA_DIR=/app/data \
     DB_PATH_LISTEN_GAME=/app/data/listen_game.db \
     DB_PATH_LISTS=/app/data/lists.db \
     DB_PATH_MERCH=/app/data/merch.db \
+    DB_PATH_POTPOURRI=/app/data/potpourri.db \
     DB_PATH_RELEASES=/app/data/releases.db \
     DB_PATH_ROLES=/app/data/roles.db \
     DB_PATH_TOP_SONGS=/app/data/top_songs.db \

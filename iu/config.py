@@ -27,6 +27,7 @@ class Database(enum.Enum):
     LISTEN_GAME = 'listen_game'
     LISTS = 'lists'
     MERCH = 'merch'
+    POTPOURRI = 'potpourri'
     RELEASES = 'releases'
     ROLES = 'roles'
     TOP_SONGS = 'top_songs'
@@ -80,9 +81,6 @@ UHM_JUNG_HWA_FAN_USER_ID = 330890965881585665
 GUILD_URL = "https://discord.com/channels/795846406187384842"
 ROLES_HOWTO_URL = f"{GUILD_URL}/838498988566642708/1066953623667482665"
 HEART_ECONOMY_URL = f"{GUILD_URL}/795855921020010496/1472346872147476551"
-POTPOURRI_SPREADSHEET_URL = (
-    "https://docs.google.com/spreadsheets/d/1ZlhWLGp_TQRDnTVIRvjOsO2JWE0ttBq9ntpuzO9m5t0/edit?usp=sharing"
-)
 
 EMOJI_BLACKPINK = "<:blackpink:795873701177589761>"
 EMOJI_GIVE_HEART = "<a:aGiveHeart:1472262590477500569>"
@@ -90,6 +88,17 @@ EMOJI_HALLYU = "<:hallyu:795848873910206544>"
 EMOJI_IU = "<:iu:802970899174129744>"
 EMOJI_IU_PRAY = "<:iuPray:1456031268494905428>"
 EMOJI_WOOYEON_SHOCK = "<a:aWooyeonShock:865829919136677888>"
+
+# Whose pick plays first, second, ... in every round of a K-Potpourri playlist. Anyone else who sent picks
+# goes after them, in an order drawn once per playlist; /create-potpourri-playlist names them so they can be added.
+POTPOURRI_ORDER = (
+    904751089633615972,  # HallyU
+    453573453623328778,  # Alexrandia
+    227092770110570496,  # ChrisPrime
+    797897851907866665,  # Diana4Dragons
+    330890965881585665,  # Cai
+    819331800366841856,  # Feldarak
+)
 
 # Names of the custom emoji that count as giving a daily heart
 HEART_EMOJI_NAMES = ("aGiveHeart", "giveHeart")

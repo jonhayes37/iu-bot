@@ -7,7 +7,8 @@ from unittest import mock
 import discord
 import pytest
 
-from config import Channel, Role
+from config import Channel, Database, Role
+from testsupport.ui import button_labels
 from triggers.scheduled_events import _parse_duration, process_event
 
 START = datetime.datetime(2026, 3, 20, 20, 0, tzinfo=datetime.timezone.utc)
@@ -165,3 +166,40 @@ class TestLogging:
 
         assert (f"Scheduled event 'Movie Night' (ID 4242) {verb}: status scheduled, "
                 f"starts 2026-03-20 20:00:00+00:00, ends None.") in caplog.text
+
+
+class TestPotpourriPicks:
+    """A K-Potpourri event's announcement is followed by the picks button."""
+
+    @pytest.fixture(autouse=True)
+    def _database(self, databases):
+        databases(Database.POTPOURRI)
+
+    async def test_the_button_is_posted_under_the_announcement_without_a_ping(self, make_event):
+        event = make_event("Bring songs")
+        event.name = "K-Potpourri 37"
+
+        await process_event(event, is_update=False)
+
+        announcement, picks = event.guild.text_channels[0].sent
+        assert "**K-Potpourri 37** has been scheduled by" in announcement.content
+        assert "Submit your picks for **K-Potpourri 37**" in picks.content
+        assert "<@" not in picks.content
+        assert button_labels(picks.kwargs["view"]) == ["Submit Your Picks"]
+
+    async def test_other_events_get_no_button(self, make_event):
+        event = make_event("Bring snacks")
+
+        await process_event(event, is_update=False)
+
+        assert len(event.guild.text_channels[0].sent) == 1
+
+    async def test_one_without_a_number_gets_no_button_and_is_logged(self, make_event, caplog):
+        event = make_event("Bring songs")
+        event.name = "K-Potpourri: Winter Special"
+
+        with caplog.at_level(logging.WARNING, logger="iu-bot"):
+            await process_event(event, is_update=False)
+
+        assert len(event.guild.text_channels[0].sent) == 1
+        assert "'K-Potpourri: Winter Special' has no number" in caplog.text

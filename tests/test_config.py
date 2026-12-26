@@ -80,9 +80,9 @@ class TestDatabases:
         assert database.schema_path == SCHEMA_DIR / f"{database.value}.sql"
         assert database.schema_path.is_file()
 
-    def test_there_are_eleven_databases_with_unique_settings(self):
-        assert len(Database) == 11
-        assert len({d.env_var for d in Database}) == 11
+    def test_there_are_twelve_databases_with_unique_settings(self):
+        assert len(Database) == 12
+        assert len({d.env_var for d in Database}) == 12
 
     def test_every_database_setting_is_provided_by_the_dockerfile(self):
         dockerfile = (SCHEMA_DIR.parent.parent.parent / "Dockerfile").read_text(encoding="utf-8")

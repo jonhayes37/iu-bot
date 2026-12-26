@@ -1,4 +1,4 @@
-"""Tests for tasks/potpourri.py: the Wednesday reminder to add picks for a K-Potpourri event."""
+"""Tests for tasks/potpourri.py: the missing picks buttons and the Wednesday reminder for a K-Potpourri event."""
 
 import logging
 from datetime import date, datetime, timedelta, timezone
@@ -8,6 +8,7 @@ import discord
 import pytest
 
 from config import Channel, Database, Role
+from db.potpourri import Pick, get_event, open_event, save_picks, set_picks_post, start_playlist
 from tasks.potpourri import check_potpourri_reminders, reminder_window
 
 # K-Potpourri 37: Sunday, January 17, 2027 at noon in Toronto. Its reminder is due on Wednesday the 13th at 3pm
@@ -18,7 +19,7 @@ WEDNESDAY_3PM = "2027-01-13 20:00:00"
 @pytest.fixture(autouse=True)
 def _clock_and_database(frozen_time, databases):
     frozen_time(WEDNESDAY_3PM)
-    databases(Database.BOT)
+    databases(Database.BOT, Database.POTPOURRI)
 
 
 @pytest.fixture(name="server")
@@ -55,11 +56,27 @@ class TestTheReminder:
     async def test_the_role_is_reminded_in_watch_parties(self, server):
         await _tick(server)
 
+        event = get_event(37)
         assert [sent.content for sent in server.channel.sent] == [
-            f"{server.role.mention} reminder if you’re coming to K-Potpourri this Sunday "
-            "to add your picks to the [spreadsheet](<https://docs.google.com/spreadsheets/d/"
-            "1ZlhWLGp_TQRDnTVIRvjOsO2JWE0ttBq9ntpuzO9m5t0/edit?usp=sharing>) by end of day Friday!"]
-        assert not server.guild.text_channels[0].sent
+            f"{server.role.mention} reminder if you’re coming to K-Potpourri this Sunday to [submit your picks]"
+            f"(https://discord.com/channels/{server.guild.id}/{event.channel_id}/{event.message_id}) "
+            "by end of day Friday!"]
+
+    async def test_an_event_without_a_number_is_reminded_without_a_link(self, server):
+        server.event.name = "K-Potpourri: Winter Special"
+
+        await _tick(server)
+
+        assert "this Sunday to submit your picks by end of day Friday!" in server.channel.sent[0].content
+
+    async def test_there_is_no_reminder_once_the_playlist_is_made(self, server):
+        open_event(37)
+        save_picks(37, 1, [Pick("aaaaaaaaaa1")])
+        start_playlist(37, [(1, Pick("aaaaaaaaaa1"))])
+
+        await _tick(server)
+
+        assert not server.channel.sent
 
     @pytest.mark.parametrize("now, posted", [
         ("2027-01-06 20:00:00", False),       # the Wednesday of the week before
@@ -164,4 +181,47 @@ class TestFailures:
         assert "Failed to post the picks reminder for 'K-Potpourri 37'" in caplog.text
         server.channel.send.side_effect = send
         await _tick(server)
+        assert len(server.channel.sent) == 1
+
+
+class TestMissingPicksButtons:
+    """A K-Potpourri event whose picks button was never posted gets it on the next check."""
+
+    @pytest.fixture(name="events_channel")
+    def _events_channel(self, server, frozen_time):
+        frozen_time("2027-01-02 12:00:00")          # well before the reminder
+        return server.guild.text_channels[0]
+
+    async def test_it_is_posted_once(self, server, events_channel):
+        await _tick(server)
+        await _tick(server)
+
+        [post] = events_channel.sent
+        assert "**K-Potpourri 37**" in post.content
+        assert not server.channel.sent
+
+    async def test_one_that_was_announced_already_is_left_alone(self, server, events_channel):
+        open_event(37)
+        set_picks_post(37, events_channel.id, 555)
+
+        await _tick(server)
+
+        assert not events_channel.sent
+
+    async def test_a_brand_new_event_is_left_to_its_announcement(self, server, events_channel):
+        server.event.id = discord.utils.time_snowflake(discord.utils.utcnow() - timedelta(minutes=1))
+
+        await _tick(server)
+
+        assert not events_channel.sent
+
+    async def test_a_failure_is_logged_and_does_not_stop_the_reminder(self, server, events_channel, frozen_time,
+                                                                      caplog):
+        frozen_time(WEDNESDAY_3PM)
+        events_channel.send.side_effect = discord.Forbidden(mock.Mock(status=403, reason="x"), "no")
+
+        with caplog.at_level(logging.ERROR, logger="iu-bot"):
+            await _tick(server)
+
+        assert "Failed to post the picks button for 'K-Potpourri 37'" in caplog.text
         assert len(server.channel.sent) == 1

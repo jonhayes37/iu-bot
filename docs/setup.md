@@ -72,7 +72,7 @@ it quietly does nothing (the logs say "Could not find #...").
 | `listen-game` | Every Listen Game command only works here |
 | `tournaments` | Bracket images and matchup polls |
 | `new-releases` | YouTube links posted here are added to the yearly playlist |
-| `community-events` | Event announcements and the start-of-event threads |
+| `community-events` | Event announcements, the K-Potpourri picks button and the start-of-event threads |
 | `watch-parties` | The K-Potpourri picks reminder |
 | `sandbox` | `/set-status` only works here |
 
@@ -118,7 +118,7 @@ the playbook).
 | `DISCORD_GUILD` | Yes | none | The server's ID (enable Developer Mode in Discord, then right-click the server icon and choose Copy Server ID). Commands sync to that server immediately, and the background jobs and the saved status only start when it is set. Without it, commands sync globally and can take a long time to appear |
 | `HALLYU_ID` | Optional | the admin's user ID | The person the bot pings and DMs: list submission notices, Merch Booth redemptions, raffle instructions and role errors |
 | `TOKEN_DIR` | Optional | `/app/data/token.json` | The full path of the YouTube token file (despite the name, it is a file path) |
-| `DB_PATH_<NAME>` | Optional | `/app/data/<name>.db` | Where each database lives (11 of them, listed in [databases.md](databases.md)). An unset one is skipped at startup and its features fail |
+| `DB_PATH_<NAME>` | Optional | `/app/data/<name>.db` | Where each database lives (12 of them, listed in [databases.md](databases.md)). An unset one is skipped at startup and its features fail |
 | `DATA_DIR` | No | `/app/data` | Only used by the image to build the paths above |
 | `LOG_LEVEL` | Optional | `INFO` | `DEBUG` also shows the routine "checking..." lines the background loops write every minute, 5 minutes or hour. Use it only while investigating |
 | `HEARTBEAT_PATH` | Optional | `/tmp/iu-bot-heartbeat` | The file the bot touches every minute while connected; the container healthcheck reads it. The image sets it, so leave it alone |

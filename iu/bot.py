@@ -29,6 +29,7 @@ from ui.hma_nominations import HMANominationsButton, NominationPageButton
 from ui.hma_suggestions import HMASuggestButton
 from ui.listen_game import JoinGameView
 from ui.lists import SubmitListButton
+from ui.potpourri import SubmitPicksButton
 from ui.secret_poll import SecretVoteButton
 
 logger = logging.getLogger('iu-bot')
@@ -116,7 +117,7 @@ class IUBot(discord.Client):
         self.add_dynamic_items(
             SubmitListButton, Top25Button, HallOfFameNominationButton,
             HallOfFameVoteButton, HMAVoteButton, HMASuggestButton, SecretVoteButton,
-            HMANominationsButton, NominationPageButton
+            HMANominationsButton, NominationPageButton, SubmitPicksButton
         )
         self.add_view(JoinGameView())
         logger.info("Persistent buttons registered.")

@@ -4,6 +4,8 @@ import datetime
 import logging
 import discord
 from config import Channel, Role
+from ui.potpourri import ensure_picks_post
+from utils.potpourri import is_potpourri, potpourri_number
 
 logger = logging.getLogger('iu-bot')
 
@@ -69,6 +71,13 @@ async def process_event(event: discord.ScheduledEvent, is_update: bool):
             f"{role.mention} **{event.name}** has been scheduled by {creator}! "
             f"RSVP below so you don't miss out!\n\n{event.url}"
         )
+
+        number = potpourri_number(event.name)
+        if number:
+            await ensure_picks_post(event.guild, number)
+        elif is_potpourri(event.name):
+            logger.warning("'%s' has no number, so it gets no picks button. Rename it to e.g. 'K-Potpourri 37'.",
+                           event.name)
 
 def _parse_duration(duration_str: str) -> datetime.timedelta | None:
     """Extracts hours and minutes from a string and returns a timedelta."""

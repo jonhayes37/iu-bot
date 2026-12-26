@@ -90,6 +90,7 @@ changes a playlist (50 units each):
 | Replacing your submitted song | the above + find and remove the old one | about 102 |
 | A GM rejecting a song, or removing a player who had submitted | find + remove | about 51 |
 | `/listen-game-gm-sync-playlist` | read the playlist + add each missing song | 1 + 50 for each missing song |
+| Sending K-Potpourri picks | look up all the videos at once | 1 |
 | `/create-potpourri-playlist` | create + add every video | 50 + 50 per video |
 | `/backfill-new-releases` | one look-up per 50 messages + add each new video | about 1 per 50 messages + 50 per new video |
 
@@ -104,7 +105,9 @@ Nothing is lost, and nothing needs fixing tonight:
   `/listen-game-gm-sync-playlist` after midnight Pacific to add the missing songs.
 - **Release links** that couldn't be added are recorded and retried the next time that link is
   processed, for example by `/backfill-new-releases`.
-- **A potpourri playlist** stops partway and reports which videos were not added.
+- **A potpourri playlist** stops partway. Run `/create-potpourri-playlist` again after midnight Pacific to add
+  the rest, in the same order.
+- **K-Potpourri picks** are still saved, without checking that the videos exist.
 
 ### Checking usage
 
