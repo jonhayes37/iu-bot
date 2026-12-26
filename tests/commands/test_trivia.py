@@ -8,12 +8,14 @@ import discord
 import pytest
 
 from commands import trivia as commands
-from commands.trivia import trivia_adjust_score, trivia_end, trivia_panel, trivia_start, trivia_upload
+from commands.trivia import (
+    trivia_adjust_score, trivia_end, trivia_panel, trivia_skip_ahead, trivia_start, trivia_upload
+)
 from config import Database
 from db import trivia as db
 from db.trivia import GameStatus
 from testsupport.trivia import (
-    ALEX, BO, CAI, HOST, game_text, http_error, make_server, only_post, scores, started_game
+    ALEX, BO, CAI, HOST, game_text, http_error, make_server, only_post, open_clue, scores, started_game
 )
 from testsupport.ui import button_labels
 from ui import trivia as ui
@@ -151,10 +153,11 @@ class TestStart:
 
 
 class TestDuringAGame:
-    """/trivia-panel, /trivia-adjust-score and /trivia-end."""
+    """/trivia-panel, /trivia-adjust-score, /trivia-skip-ahead and /trivia-end."""
 
     @pytest.mark.parametrize("command, options", [
-        (trivia_panel, ()), (trivia_adjust_score, (mock.Mock(), 5)), (trivia_end, (True,))])
+        (trivia_panel, ()), (trivia_adjust_score, (mock.Mock(), 5)), (trivia_skip_ahead, (0,)),
+        (trivia_end, (True,))])
     async def test_they_need_a_game(self, server, command, options):
         interaction = server.interaction()
 
@@ -196,6 +199,35 @@ class TestDuringAGame:
         await trivia_adjust_score.callback(interaction, server.members[CAI], 100)
 
         assert interaction.sent[0].content == "❌ Cai isn't playing."
+
+    async def test_skipping_ahead_draws_the_next_board(self, server):
+        started_game(ALEX)
+        interaction = server.interaction()
+
+        await trivia_skip_ahead.callback(interaction, 0)
+
+        assert (interaction.sent[0].content, interaction.sent[0].ephemeral) == ("✅ Skipped 30 clues.", True)
+        assert only_post(server.thread)["files"]
+        assert button_labels(only_post(server.dm)["view"])[0] == "Category 2-1"
+
+    async def test_skipping_leaves_the_clues_asked_for(self, server):
+        started_game(ALEX)
+        await trivia_skip_ahead.callback(server.interaction(), 2)
+        one, none = server.interaction(), server.interaction()
+
+        await trivia_skip_ahead.callback(one, 1)
+        await trivia_skip_ahead.callback(none, 1)
+
+        assert one.sent[0].content == "✅ Skipped 1 clue."
+        assert none.sent[0].content == "❌ There is nothing to skip: 1 or fewer clues are left on this board."
+
+    async def test_clues_cannot_be_skipped_during_a_clue(self, server):
+        open_clue(started_game(ALEX))
+        interaction = server.interaction()
+
+        await trivia_skip_ahead.callback(interaction, 0)
+
+        assert "between clues" in interaction.sent[0].content and not server.thread.posts
 
     async def test_ending_early_posts_the_standings(self, server):
         started_game(ALEX)

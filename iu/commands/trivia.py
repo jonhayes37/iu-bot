@@ -5,7 +5,7 @@ from discord import app_commands
 
 from db.trivia import (
     GameStatus, SaveGameResult, StartResult, adjust_score, get_games, get_playing_game, get_snapshot, save_game,
-    set_host, start_game, undo_start
+    set_host, skip_clues, start_game, undo_start
 )
 from ui.results import refuse
 from ui.trivia import finish, lobby_view, show_board, show_everything, show_panel
@@ -18,6 +18,7 @@ MAX_FILE_SIZE = 200_000         # bytes; a full game is about 10,000
 MAX_PROBLEMS_SHOWN = 10
 MAX_SUGGESTIONS = 25
 MAX_ADJUSTMENT = 10_000
+MAX_CLUES_LEFT = 29              # a full board has 30
 NO_GAME = "No trivia game is being played."
 DMS_CLOSED = ("❌ I couldn't DM you the host panel. Allow direct messages from this server (right-click the server, "
               "Privacy Settings), then run `/trivia-panel`.")
@@ -139,6 +140,29 @@ async def trivia_adjust_score(interaction: discord.Interaction, player: discord.
     await show_panel(interaction.client, game.game_id)
     if game.picker_id is not None:
         await show_board(interaction.client, game.game_id)
+
+
+@app_commands.command(name='trivia-skip-ahead',
+                      description="[Admin] Skip clues on the current trivia board.")
+@app_commands.describe(clues_left="How many to leave, highest values last (0 goes straight to the next round)")
+@admin_only
+async def trivia_skip_ahead(interaction: discord.Interaction, clues_left: app_commands.Range[int, 0, MAX_CLUES_LEFT]):
+    game = get_playing_game()
+    if game is None:
+        await refuse(interaction, NO_GAME)
+        return
+    skipped = skip_clues(game.game_id, clues_left)
+    if skipped is None:
+        await refuse(interaction, "You can skip clues on the two boards, between clues. "
+                                  "Start the game or finish the current clue first.")
+        return
+    if not skipped:
+        await refuse(interaction, f"There is nothing to skip: {clues_left} or fewer clues are left on this board.")
+        return
+    await interaction.response.defer(ephemeral=True)
+    await interaction.followup.send(f"✅ Skipped {skipped} clue{'s' if skipped > 1 else ''}.", ephemeral=True)
+    await show_panel(interaction.client, game.game_id)
+    await show_board(interaction.client, game.game_id, repost=True)
 
 
 @app_commands.command(name='trivia-end', description="[Admin] End the trivia game with the scores as they are.")

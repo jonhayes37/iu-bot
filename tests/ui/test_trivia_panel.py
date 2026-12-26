@@ -71,6 +71,19 @@ class TestPlayingAClue:
 
         assert _buttons(server)["Start the game"].item.disabled
 
+    async def test_every_button_is_blue_except_wrong(self, server, game_id):
+        styles = set()
+        await show_panel(server.client, game_id)
+        for label in ("Category 1-3", "200", "Post clue"):
+            styles |= {button.item.style for button in _buttons(server).values()}
+            await _press(server, label)
+        buzzed(db.get_playing_game().current_clue_id, ALEX)
+        await show_panel(server.client, game_id)
+        ruling = {label: button.item.style for label, button in _buttons(server).items()}
+
+        assert styles == {discord.ButtonStyle.primary}
+        assert ruling == {"Right": discord.ButtonStyle.primary, "Wrong": discord.ButtonStyle.secondary}
+
     async def test_from_picking_to_the_next_board(self, server, game_id):
         await show_board(server.client, game_id)
         [first_board] = server.thread.posts

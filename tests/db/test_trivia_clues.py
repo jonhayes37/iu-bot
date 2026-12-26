@@ -69,6 +69,48 @@ class TestPicking:
         assert not db.close_unanswered(clue)
 
 
+class TestSkippingClues:
+    """Closing clues nobody has picked, to get further along."""
+
+    def test_the_highest_values_are_left(self, game_id):
+        open_clue(game_id, 6, 1000)
+        buzzed(db.get_playing_game().current_clue_id, ALEX)
+        rule_all(game_id, Ruling.RIGHT)
+
+        assert db.skip_clues(game_id, 2) == 27
+
+        board = db.get_snapshot(game_id).board
+        assert [(clue.category_position, clue.value) for clue in board if clue.status is ClueStatus.HIDDEN] == [
+            (4, 1000), (5, 1000)]
+        assert scores(game_id)[ALEX] == 1000
+
+    def test_skipping_every_clue_goes_to_the_next_round_and_never_past_the_final(self, game_id):
+        assert db.skip_clues(game_id, 0) == 30 and db.get_snapshot(game_id).round == 2
+        assert db.skip_clues(game_id, 0) == 30 and db.get_snapshot(game_id).round == 3
+        assert db.skip_clues(game_id, 0) is None and not db.get_snapshot(game_id).is_over
+
+    def test_nothing_is_skipped_when_enough_are_already_gone(self, game_id):
+        db.skip_clues(game_id, 3)
+
+        assert db.skip_clues(game_id, 3) == 0 and db.skip_clues(game_id, 10) == 0
+
+    def test_a_clue_being_played_is_never_skipped(self, game_id):
+        open_clue(game_id)
+
+        assert db.skip_clues(game_id, 0) is None and _status(game_id) is ClueStatus.OPEN
+
+    def test_only_a_game_being_played_can_skip(self, game_id):
+        db.finish_game(game_id, False)
+
+        assert db.skip_clues(game_id, 0) is None
+
+
+def test_clues_cannot_be_skipped_before_the_board_begins(databases):
+    databases(Database.TRIVIA)
+
+    assert db.skip_clues(started_game(ALEX, begin=False), 0) is None
+
+
 class TestBuzzing:
     """Who gets to answer, and in what order."""
 

@@ -41,6 +41,9 @@ _JOIN_REPLIES = {
     JoinResult.FULL: f"❌ This game is full ({MAX_PLAYERS} players).",
     JoinResult.NOT_PLAYING: "❌ This game is over.",
 }
+# Every button is blue, except a locked buzzer and "Wrong", which is easier to tell from "Right" in grey
+BUTTON_STYLE = discord.ButtonStyle.primary
+GREY = discord.ButtonStyle.secondary
 TOO_LATE = "🔒 It's too late for that now."
 REDRAW_HINT = "The game itself is saved. Press the button again, or run `/trivia-panel` to redraw everything."
 
@@ -175,7 +178,7 @@ class TriviaJoinButton(discord.ui.DynamicItem[discord.ui.Button], template=r"tri
     """Joins the game. It works until the game ends, so latecomers can play too."""
 
     def __init__(self, game_id: int):
-        super().__init__(discord.ui.Button(label="Join", emoji="🎤", style=discord.ButtonStyle.success,
+        super().__init__(discord.ui.Button(label="Join", emoji="🎤", style=BUTTON_STYLE,
                                            custom_id=f"trivia_join:{game_id}"))
         self.game_id = game_id
 
@@ -210,7 +213,7 @@ class TriviaBuzzButton(discord.ui.DynamicItem[discord.ui.Button], template=r"tri
     def __init__(self, clue_id: int, locked: bool = False):
         super().__init__(discord.ui.Button(
             label="Locked" if locked else "BUZZ", emoji="🔔", disabled=locked, custom_id=f"trivia_buzz:{clue_id}",
-            style=discord.ButtonStyle.secondary if locked else discord.ButtonStyle.success))
+            style=GREY if locked else BUTTON_STYLE))
         self.clue_id = clue_id
 
     @classmethod
@@ -277,7 +280,7 @@ class TriviaWagerButton(discord.ui.DynamicItem[discord.ui.Button], template=r"tr
     """Opens the wager form, for a Daily Double's picker or for everyone in the Final."""
 
     def __init__(self, clue_id: int):
-        super().__init__(discord.ui.Button(label="Wager", emoji="💰", style=discord.ButtonStyle.primary,
+        super().__init__(discord.ui.Button(label="Wager", emoji="💰", style=BUTTON_STYLE,
                                            custom_id=f"trivia_wager:{clue_id}"))
         self.clue_id = clue_id
 
@@ -331,7 +334,7 @@ class TriviaAnswerButton(discord.ui.DynamicItem[discord.ui.Button], template=r"t
     """Opens the form for the Final's answer."""
 
     def __init__(self, clue_id: int):
-        super().__init__(discord.ui.Button(label="Answer", emoji="📝", style=discord.ButtonStyle.primary,
+        super().__init__(discord.ui.Button(label="Answer", emoji="📝", style=BUTTON_STYLE,
                                            custom_id=f"trivia_answer:{clue_id}"))
         self.clue_id = clue_id
 
@@ -389,7 +392,8 @@ class TriviaHostButton(
     """
 
     def __init__(self, action: str, game_id: int, target: int = 0, user_id: int = 0, **look):
-        super().__init__(discord.ui.Button(custom_id=f"trivia_host:{action}:{game_id}:{target}:{user_id}", **look))
+        super().__init__(discord.ui.Button(
+            custom_id=f"trivia_host:{action}:{game_id}:{target}:{user_id}", **{"style": BUTTON_STYLE} | look))
         self.action = action
         self.game_id = game_id
         self.target = target
@@ -518,26 +522,25 @@ def panel_view(snapshot: Snapshot, category: int | None = None) -> discord.ui.Vi
 
 def _panel_buttons(snapshot: Snapshot, category: int | None) -> list[TriviaHostButton]:
     game_id, clue = snapshot.game.game_id, snapshot.clue
-    green, red, blue = discord.ButtonStyle.success, discord.ButtonStyle.danger, discord.ButtonStyle.primary
     if snapshot.game.picker_id is None:
-        return [TriviaHostButton("start", game_id, label="Start the game", style=green,
+        return [TriviaHostButton("start", game_id, label="Start the game",
                                  disabled=not snapshot.players)]
     if snapshot.in_progress:
         return _clue_buttons(snapshot)
 
     if snapshot.is_over:
-        buttons = [TriviaHostButton("finish", game_id, 1, label="Finish and award hearts", style=green),
-                   TriviaHostButton("finish", game_id, 0, label="Finish without hearts", style=red)]
+        buttons = [TriviaHostButton("finish", game_id, 1, label="Finish and award hearts"),
+                   TriviaHostButton("finish", game_id, 0, label="Finish without hearts")]
     elif snapshot.round == FINAL_ROUND:
-        buttons = [TriviaHostButton("pick", game_id, snapshot.board[0].clue_id, label="Open the Final", style=green)]
+        buttons = [TriviaHostButton("pick", game_id, snapshot.board[0].clue_id, label="Open the Final")]
     elif category is not None:
-        buttons = [TriviaHostButton("pick", game_id, option.clue_id, label=str(option.value), style=blue,
+        buttons = [TriviaHostButton("pick", game_id, option.clue_id, label=str(option.value),
                                     disabled=option.status is not ClueStatus.HIDDEN)
                    for option in snapshot.board if option.category_position == category]
         return buttons + [TriviaHostButton("category", game_id, label="Back", row=1)]
     else:
         left = {option.category_position for option in snapshot.board if option.status is ClueStatus.HIDDEN}
-        buttons = [TriviaHostButton("category", game_id, option.category_position, label=option.category, style=blue,
+        buttons = [TriviaHostButton("category", game_id, option.category_position, label=option.category,
                                     disabled=option.category_position not in left)
                    for option in {clue.category_position: clue for clue in snapshot.board}.values()]
     if clue is not None:
@@ -548,20 +551,19 @@ def _panel_buttons(snapshot: Snapshot, category: int | None) -> list[TriviaHostB
 def _clue_buttons(snapshot: Snapshot) -> list[TriviaHostButton]:
     """The buttons while a clue is being played."""
     game_id, clue = snapshot.game.game_id, snapshot.clue
-    green, red = discord.ButtonStyle.success, discord.ButtonStyle.danger
     put_back = TriviaHostButton("undo", game_id, clue.clue_id, label="Put it back")
     undo = TriviaHostButton("undo", game_id, clue.clue_id, label="Undo", row=1)
-    post = TriviaHostButton("post", game_id, clue.clue_id, label="Post clue", style=green,
+    post = TriviaHostButton("post", game_id, clue.clue_id, label="Post clue",
                             disabled=clue.is_final and not snapshot.answers)
     if clue.status is ClueStatus.WAGERING:
         return [post] if clue.is_final else [put_back]
     if clue.status is ClueStatus.READING:
         return [post, put_back]
     if clue.status is ClueStatus.OPEN:
-        ending = TriviaHostButton("lock", game_id, clue.clue_id, label="Lock answers", style=green) if clue.is_final \
-            else TriviaHostButton("nobody", game_id, clue.clue_id, label="Nobody got it", style=red)
+        ending = TriviaHostButton("lock", game_id, clue.clue_id, label="Lock answers") if clue.is_final \
+            else TriviaHostButton("nobody", game_id, clue.clue_id, label="Nobody got it")
         return [ending] + ([undo] if snapshot.ruled else [])
     player = snapshot.waiting[0].user_id
-    ruling = [TriviaHostButton("right", game_id, clue.clue_id, player, label="Right", emoji="✅", style=green),
-              TriviaHostButton("wrong", game_id, clue.clue_id, player, label="Wrong", emoji="❌", style=red)]
+    ruling = [TriviaHostButton("right", game_id, clue.clue_id, player, label="Right", emoji="✅"),
+              TriviaHostButton("wrong", game_id, clue.clue_id, player, label="Wrong", emoji="❌", style=GREY)]
     return ruling + ([undo] if snapshot.ruled or clue.is_final else [])

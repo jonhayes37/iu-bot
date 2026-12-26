@@ -57,7 +57,7 @@ class TestJoining:
 
         await TriviaJoinButton(game_id).callback(press)
 
-        assert "**Playing (1):** Alex" in press.sent[0].text
+        assert "**Players:** Alex" in press.sent[0].text
         assert (press.sent[1].content, press.sent[1].ephemeral) == ("✅ You're in! Good luck.", True)
         assert "**Joined (1):** Alex" in only_post(server.dm)["embed"].description
         assert not server.thread.posts          # the board waits until the host starts it

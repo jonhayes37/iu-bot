@@ -443,6 +443,28 @@ def pick_clue(clue_id: int) -> bool:
         return True
 
 
+def skip_clues(game_id: int, clues_left: int) -> int | None:
+    """
+    Closes the clues nobody has picked on the board being played, lowest values first, until `clues_left` remain.
+    Returns how many were skipped, or None if the board hasn't begun, a clue is being played or it's the Final.
+    """
+    with db_connection(Database.TRIVIA, row_factory=True) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        game = _game(conn.execute("SELECT * FROM trivia_games WHERE game_id = ?", (game_id,)).fetchone())
+        playing = _find_clue(conn, game.current_clue_id)
+        round_number = _current_round(conn, game_id)
+        if (game.status is not GameStatus.PLAYING or game.picker_id is None or round_number == FINAL_ROUND
+                or (playing and playing.status is not ClueStatus.DONE)):
+            return None
+        hidden = [row["clue_id"] for row in conn.execute(
+            "SELECT clue_id FROM trivia_clues WHERE game_id = ? AND round = ? AND status = 'hidden' "
+            "ORDER BY value, category_position", (game_id, round_number))]
+        skipped = hidden[:max(len(hidden) - clues_left, 0)]
+        conn.executemany("UPDATE trivia_clues SET status = 'done' WHERE clue_id = ?",
+                         [(clue_id,) for clue_id in skipped])
+        return len(skipped)
+
+
 def save_wager(clue_id: int, user_id: int, amount: int) -> bool:
     """
     Saves a player's wager. False if they can't wager now, or it is more than they are allowed. In the Final it

@@ -6,7 +6,7 @@ from datetime import datetime
 import discord
 
 from db.trivia import Answer, Clue, ClueStatus, Player, Ruling, Snapshot, Standing
-from utils.trivia import FINAL_ROUND, MAX_PLAYERS, wager_limit
+from utils.trivia import FINAL_ROUND, wager_limit
 
 FINAL_SECONDS = 45
 PINK = discord.Color(0xff4980)
@@ -43,8 +43,8 @@ def _ruling_line(snapshot: Snapshot, answer: Answer) -> str:
 
 def lobby_embed(title: str, players: Sequence[Player]) -> discord.Embed:
     """The post players join the game with."""
-    lines = [f"Press **Join** to play. The host starts the game when everyone is in (up to {MAX_PLAYERS} players).", "",
-             f"**Playing ({len(players)}):** {_names(players)}"]
+    lines = ["Press **Join** to play. The host will start the game when everyone is in.", "",
+             f"**Players:** {_names(players) if players else ''}"]
     return discord.Embed(title=f"🎤 {title}", description="\n".join(lines), color=PINK)
 
 

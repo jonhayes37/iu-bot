@@ -477,6 +477,7 @@ away the answer. Don't commit a real game file to this repository: it's public.
 | `/trivia-start game` | Admin | Opens a loaded game in the current thread (suggested as you type). One game is played at a time |
 | `/trivia-panel` | Admin | DMs you a new host panel and redraws the game. Whoever runs it becomes the host |
 | `/trivia-adjust-score player points` | Admin | Adds points to a player, or takes them away with a negative number |
+| `/trivia-skip-ahead clues_left` | Admin | Closes unplayed clues on the current board, lowest values first, until this many are left (0 goes straight to the next round). For practice games, or when time is short. Can't be undone |
 | `/trivia-end award_hearts` | Admin | Ends the game now with the scores as they are, with or without hearts |
 
 ## Bot status

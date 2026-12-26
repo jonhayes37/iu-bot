@@ -185,7 +185,9 @@ def test_the_lobby_post(game_id):
     embed = lobby_embed("Night 5", db.get_snapshot(game_id).players)
 
     assert embed.title == "🎤 Night 5"
-    assert "up to 8 players" in embed.description and "**Playing (3):** Alex, Bo, Cai" in embed.description
+    assert embed.description == ("Press **Join** to play. The host will start the game when everyone is in.\n\n"
+                                 "**Players:** Alex, Bo, Cai")
+    assert lobby_embed("Night 5", []).description.endswith("\n**Players:** ")
 
 
 def test_the_final_standings_with_and_without_hearts(game_id):
