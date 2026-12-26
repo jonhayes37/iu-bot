@@ -27,7 +27,9 @@ def _server(databases, monkeypatch):
     databases(Database.TRIVIA, Database.MERCH)
     monkeypatch.setattr(ui, "_post_lock", asyncio.Lock())
     monkeypatch.setattr(ui, "_board_lock", asyncio.Lock())
-    monkeypatch.setattr(ui, "board_image", mock.AsyncMock(side_effect=lambda _: io.BytesIO(b"PNG")))
+    monkeypatch.setattr(ui, "_deadlines", {})
+    monkeypatch.setattr(ui, "results_image", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(ui, "board_image", mock.AsyncMock(side_effect=lambda *_: io.BytesIO(b"PNG")))
     monkeypatch.setattr(commands, "preview_image", mock.AsyncMock(side_effect=lambda *_: io.BytesIO(b"PNG")))
     return make_server()
 
@@ -183,7 +185,7 @@ class TestDuringAGame:
 
         assert scores(game_id)[BO] == -200
         assert interaction.sent[0].content == "✅ Bo now has **-200** (-200)."
-        assert only_post(server.thread)["files"] and "Bo -200" in only_post(server.dm)["embed"].description
+        assert only_post(server.thread)["files"] and "-200 - Bo" in only_post(server.dm)["embed"].description
 
     async def test_adjusting_before_the_board_begins_posts_no_board(self, server):
         started_game(ALEX, begin=False)

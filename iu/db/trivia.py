@@ -22,7 +22,7 @@ from dataclasses import dataclass, fields
 from config import Database
 from db.connection import db_connection
 from db.merch import credit_hearts
-from utils.trivia import FINAL_ROUND, MAX_PLAYERS, GameFile, hearts_for_place, places, wager_limit
+from utils.trivia import FINAL_ROUND, MAX_PLAYERS, GameFile, hearts_for_place, places, wager_limit, wager_minimum
 
 
 class GameStatus(enum.StrEnum):
@@ -467,7 +467,7 @@ def skip_clues(game_id: int, clues_left: int) -> int | None:
 
 def save_wager(clue_id: int, user_id: int, amount: int) -> bool:
     """
-    Saves a player's wager. False if they can't wager now, or it is more than they are allowed. In the Final it
+    Saves a player's wager. False if they can't wager now, or it is outside what they are allowed. In the Final it
     can be changed until the clue is posted; a Daily Double goes on to be read as soon as its picker has wagered.
     """
     with db_connection(Database.TRIVIA, row_factory=True) as conn:
@@ -476,7 +476,7 @@ def save_wager(clue_id: int, user_id: int, amount: int) -> bool:
         if clue is None or (clue.is_daily_double and user_id != clue.picked_by):
             return False
         score = next((player.score for player in _players(conn, clue.game_id) if player.user_id == user_id), None)
-        if score is None or not 0 <= amount <= wager_limit(clue.round, score):
+        if score is None or not wager_minimum(score) <= amount <= wager_limit(clue.round, score):
             return False
         conn.execute("""
             INSERT INTO trivia_answers (clue_id, user_id, wager) VALUES (?, ?, ?)

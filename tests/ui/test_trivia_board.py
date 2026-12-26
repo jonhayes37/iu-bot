@@ -8,11 +8,13 @@ import pytest
 
 from config import Database
 from db import trivia as db
-from db.trivia import Ruling
-from testsupport.trivia import ALEX, BO, buzzed, game_text, open_clue, rule_all, skip_to, started_game
-from ui import bracket_renderer
-from ui.trivia_board import board_image, board_text, preview_image
-from utils.trivia import read_game_file
+from db.trivia import Ruling, Standing
+from testsupport.trivia import (
+    ALEX, BO, buzzed, game_text, make_server, open_clue, rule_all, skip_to, started_game
+)
+from ui import bracket_renderer, trivia_board
+from ui.trivia_board import board_image, board_text, preview_image, profile_pictures, results_image
+from utils.trivia import places, read_game_file
 
 
 @pytest.fixture(name="render")
@@ -29,7 +31,7 @@ def _page(render):
 
 
 def _players(html):
-    return re.findall(r'<div class="player (\w*)"><span>(.*?)</span><b>(-?\d+)</b>', html)
+    return re.findall(r'<div class="player ([\w ]*)">.*?<span>(.*?)</span><b>(-?\d+)</b>', html, re.DOTALL)
 
 
 class TestBoardImage:
@@ -41,7 +43,7 @@ class TestBoardImage:
         rule_all(game_id, Ruling.RIGHT)
         db.pick_clue(db.get_snapshot(game_id).board[0].clue_id)
 
-        assert (await board_image(db.get_snapshot(game_id))).read() == b"PNG"
+        assert (await board_image(db.get_snapshot(game_id), {})).read() == b"PNG"
 
         html = _page(render)[0]
         clues = re.findall(r'<div class="clue (\w*)">(\d*)</div>', html)
@@ -51,12 +53,12 @@ class TestBoardImage:
         assert _players(html) == [("", "Alex", "0"), ("picker", "Bo", "600")]
         assert render.call_args.kwargs == {"wait_until": "load"}
 
-    @pytest.mark.parametrize("players, height, per_row", [(1, 1000, 1), (3, 1000, 3), (4, 1000, 4), (5, 1086, 4),
-                                                          (8, 1086, 4)])
+    @pytest.mark.parametrize("players, height, per_row", [(1, 1024, 3), (3, 1024, 3), (4, 1024, 4), (5, 1134, 4),
+                                                          (8, 1134, 4)])
     async def test_scores_go_four_to_a_row_and_the_image_grows(self, render, players, height, per_row):
         game_id = started_game(*range(1, players + 1))
 
-        await board_image(db.get_snapshot(game_id))
+        await board_image(db.get_snapshot(game_id), {})
 
         html, width, actual = _page(render)
         assert (width, actual) == (1500, height)
@@ -67,17 +69,26 @@ class TestBoardImage:
         game_id = started_game(ALEX)
         skip_to(execute, Database.TRIVIA, game_id, 3)
 
-        await board_image(db.get_snapshot(game_id))
+        await board_image(db.get_snapshot(game_id), {})
 
         html = _page(render)[0]
         assert "<span>The Final category</span>" in html
         assert 'class="clue' not in html and "Final question" not in html
 
+    async def test_a_player_has_a_picture_or_their_first_letter(self, render):
+        game_id = started_game(ALEX, BO)
+
+        await board_image(db.get_snapshot(game_id), {ALEX: "data:image/png;base64,QQ=="})
+
+        html = _page(render)[0]
+        assert html.count("<img") == 1 and 'src="data:image/png;base64,QQ=="' in html
+        assert '<i class="picture">B</i>' in html
+
     async def test_names_are_escaped(self, render):
         game_id = started_game(ALEX)
         db.join_game(game_id, BO, "<script>x</script>")
 
-        await board_image(db.get_snapshot(game_id))
+        await board_image(db.get_snapshot(game_id), {})
 
         assert "<script>" not in _page(render)[0]
 
@@ -89,6 +100,53 @@ async def test_the_preview_shows_a_round_without_scores_or_clues(render):
     assert "Category 2-1" in html and "Category 1-1" not in html and "Q2-1-400" not in html
     assert re.findall(r'<div class="clue (\w*)">(\d*)</div>', html)[:7] == [("", "400")] * 6 + [("", "800")]
     assert height == 906 and not _players(html)
+
+
+class TestResultsImage:
+    """The podium at the end."""
+
+    @staticmethod
+    def _standings(*scores):
+        return [Standing(place, number, f"P{number}", score, 3)
+                for number, (place, score) in enumerate(zip(places(scores), scores), start=1)]
+
+    async def test_it_goes_from_first_to_last_and_the_top_three_stand_higher(self, render):
+        image = await results_image("Night <5>", self._standings(900, 700, 500, 300, 100), True, {1: "data:x"})
+
+        html, width, height = _page(render)
+        assert image.read() == b"PNG" and (width, height) == (1500, 1000)
+        assert _players(html) == [("top first", "P1", "900"), ("top second", "P2", "700"),
+                                  ("top third", "P3", "500"), ("", "P4", "300"), ("", "P5", "100")]
+        assert html.count("+3 💜") == 5 and html.count("<img") == 1 and "Night &lt;5&gt;" in html
+
+    async def test_equal_scores_stand_equally_high_and_hearts_only_show_when_awarded(self, render):
+        await results_image("Night 5", self._standings(900, 900, 500), False, {})
+
+        html = _page(render)[0]
+        assert [player[0] for player in _players(html)] == ["top first", "top first", "top third"]
+        assert "💜" not in html
+
+
+class TestProfilePictures:
+    """Loading the pictures that go in the images."""
+
+    @pytest.fixture(name="guild", autouse=True)
+    def _guild(self, monkeypatch):
+        monkeypatch.setattr(trivia_board, "_pictures", {})
+        return make_server().guild
+
+    async def test_a_picture_is_loaded_once(self, guild):
+        first = await profile_pictures(guild, [ALEX, BO])
+        await profile_pictures(guild, [ALEX])
+
+        assert first == dict.fromkeys((ALEX, BO), "data:image/png;base64,cGljdHVyZQ==")
+        guild.get_member(ALEX).display_avatar.replace.return_value.read.assert_awaited_once()
+
+    async def test_someone_who_left_or_whose_picture_fails_has_none(self, guild, caplog):
+        guild.get_member(BO).display_avatar.replace.return_value.read.side_effect = OSError("offline")
+
+        assert set(await profile_pictures(guild, [ALEX, BO, 999])) == {ALEX}
+        assert "could not load the profile picture" in caplog.text
 
 
 @pytest.mark.usefixtures("render")

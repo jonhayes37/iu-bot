@@ -148,6 +148,10 @@ def make_server() -> SimpleNamespace:
     client.fetch_channel = mock.AsyncMock(return_value=thread)
 
     members = {user_id: fakes.make_member(user_id, name) for user_id, name in NAMES.items()}
+    guild.members = list(members.values())
+    for user_id, member in members.items():
+        picture = mock.Mock(url=f"https://cdn.example/{user_id}.png", read=mock.AsyncMock(return_value=b"picture"))
+        member.display_avatar.replace.return_value = picture
     dm = remembering(mock.MagicMock(spec=discord.DMChannel))
     members[HOST].dm_channel = None
     members[HOST].create_dm = mock.AsyncMock(return_value=dm)

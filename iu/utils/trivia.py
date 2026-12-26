@@ -56,6 +56,11 @@ def wager_limit(round_number: int, score: int) -> int:
     return max(score, _LOWEST_WAGER_LIMIT[round_number])
 
 
+def wager_minimum(score: int) -> int:
+    """The least a player can wager: 1, or nothing for someone without any points."""
+    return 1 if score > 0 else 0
+
+
 def places(scores: list[int]) -> list[int]:
     """The place each score earns. Equal scores share a place, and the next one is skipped (1, 1, 3)."""
     return [1 + sum(other > score for other in scores) for score in scores]

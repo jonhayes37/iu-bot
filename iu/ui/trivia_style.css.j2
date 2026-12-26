@@ -1,0 +1,30 @@
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        width: {{ width }}px;
+        height: {{ height }}px;
+        padding: 34px 40px;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        font-family: Avenir, "Avenir Next", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        background-color: #ffb8c6;
+        background-image:
+            radial-gradient(at 10% 20%, #fad0c4 0, transparent 50%),
+            radial-gradient(at 90% 10%, #ffd1ff 0, transparent 50%),
+            radial-gradient(at 30% 80%, #ff9a9e 0, transparent 50%),
+            radial-gradient(at 80% 90%, #ffbd59 0, transparent 60%);
+    }
+    /* A profile picture, or the first letter of the name when there is none */
+    .picture {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        object-fit: cover;
+        font-style: normal;
+        font-weight: 800;
+        color: #fff;
+        background: #ff4980;
+    }

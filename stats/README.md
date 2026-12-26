@@ -31,8 +31,13 @@ the files hold members' IDs, ballots and secret poll votes. Set the server once,
 
 ```make
 NAS := root@192.168.0.10
+NAS_REMOTE := root@100.64.0.10
 CONTAINER := IUBot
 ```
+
+`NAS` is the server's address on the home network and `NAS_REMOTE` its Tailscale address. Away from home, connect to
+Tailscale and run `make db-snapshot REMOTE=true`. The first time, run `ssh root@<Tailscale address>` once and accept
+the server's key: the snapshot never asks questions, so it fails with "Host key verification failed" until you have.
 
 It opens the live databases read-only, and only replaces the earlier snapshot once every copy has passed SQLite's
 integrity check. It needs your SSH key on the server (it never asks for a password). Run it when the data has

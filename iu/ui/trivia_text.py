@@ -8,7 +8,7 @@ import discord
 from db.trivia import Answer, Clue, ClueStatus, Player, Ruling, Snapshot, Standing
 from utils.trivia import FINAL_ROUND, wager_limit
 
-FINAL_SECONDS = 45
+FINAL_SECONDS = 60
 PINK = discord.Color(0xff4980)
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 NO_ANSWER = "(no answer)"
@@ -20,6 +20,13 @@ def _bold(name: str) -> str:
 
 def _names(players: Sequence[Player]) -> str:
     return ", ".join(discord.utils.escape_markdown(player.name) for player in players) or "nobody"
+
+
+def _amounts(label: str, amounts: Sequence[tuple[int, str]]) -> str:
+    """A list for the host with a line for each player, highest first: 500 - Alex."""
+    lines = [f"{amount} - {discord.utils.escape_markdown(name)}"
+             for amount, name in sorted(amounts, key=lambda pair: -pair[0])]
+    return "\n".join([f"**{label}:**", *lines]) if lines else f"**{label}:** none yet"
 
 
 def _gap(answer: Answer, first: Answer) -> str:
@@ -51,7 +58,7 @@ def lobby_embed(title: str, players: Sequence[Player]) -> discord.Embed:
 def clue_embed(snapshot: Snapshot, answer_by: datetime | None = None) -> discord.Embed | None:
     """
     The current clue as players see it, or None while only the host may see it. answer_by is when the Final's
-    countdown ends (it's only a guide: the host decides when to lock the answers).
+    countdown ends, which is also when they lock.
     """
     clue = snapshot.clue
     if clue is None or clue.status is ClueStatus.HIDDEN:
@@ -64,14 +71,15 @@ def clue_embed(snapshot: Snapshot, answer_by: datetime | None = None) -> discord
         wagered = f"{_bold(snapshot.name(clue.picked_by))} wagers **{snapshot.waiting[0].wager}**. Here comes the clue…"
         return discord.Embed(title=f"⭐ Daily Double! {_heading(clue)}", description=wagered, color=PINK)
 
-    lines = [clue.clue, ""] + [_ruling_line(snapshot, answer) for answer in snapshot.ruled]
+    time_is_up = ["⏳ Time is up!"] if clue.is_final and clue.status is ClueStatus.JUDGING else []
+    lines = [clue.clue, "", *time_is_up] + [_ruling_line(snapshot, answer) for answer in snapshot.ruled]
     if clue.status is ClueStatus.DONE:
         lines += [f"**Answer: {clue.answer}**"] if snapshot.ruled else ["Nobody got it.", f"**Answer: {clue.answer}**"]
     elif clue.status is ClueStatus.JUDGING:
         lines += _queue_lines(snapshot)
     elif clue.is_final:
         lines.append(f"⏳ Answer {discord.utils.format_dt(answer_by, 'R')}." if answer_by else "⏳ Send your answer.")
-        lines.append("You can change it until the host locks the answers.")
+        lines.append("You can change it until then.")
     elif snapshot.ruled:
         lines.append("🔔 Buzzers are open again for everyone else!")
     return discord.Embed(title=_heading(clue), description="\n".join(lines), color=PINK)
@@ -83,8 +91,7 @@ def _wagering_embed(snapshot: Snapshot) -> discord.Embed:
     if clue.is_final:
         return discord.Embed(
             title=f"🏁 {_heading(clue)}", color=PINK,
-            description="Everyone wagers in secret before seeing the clue: right adds your wager, wrong takes it away. "
-                        "You need a wager to answer, and 0 is allowed.")
+            description="Place your wager (private) before seeing the clue! You must wager at least 1 point.")
     limit = wager_limit(clue.round, snapshot.score(clue.picked_by))
     return discord.Embed(title=f"⭐ Daily Double! {_heading(clue)}", color=PINK,
                          description=f"{_bold(snapshot.name(clue.picked_by))} plays this one alone. "
@@ -144,8 +151,7 @@ def panel_embed(snapshot: Snapshot, category: int | None = None) -> discord.Embe
         if category is not None:
             chosen = next(clue.category for clue in snapshot.board if clue.category_position == category)
             lines.append(f"**{chosen}** for how much?")
-    lines += ["", "**Scores:** " + (", ".join(f"{discord.utils.escape_markdown(player.name)} {player.score}"
-                                              for player in snapshot.players) or "none yet")]
+    lines += ["", _amounts("Scores", [(player.score, player.name) for player in snapshot.players])]
     embed = discord.Embed(title=f"🎛️ {snapshot.game.title}", description="\n".join(lines), color=PINK)
     embed.set_footer(text="Only you can see this. Keep it off the screen you share.")
     return embed
@@ -158,6 +164,9 @@ def _clue_lines(snapshot: Snapshot) -> list[str]:
              f"**Clue:** {clue.clue}", f"**Answer:** {clue.answer}"]
     if clue.media:
         lines.append(f"**Media:** {clue.media}")
+    if clue.is_final:
+        wagers = [(answer.wager, snapshot.name(answer.user_id)) for answer in snapshot.answers]
+        lines += ["", _amounts("Wagers", wagers)]
     return lines + ["", *_next_step(snapshot)]
 
 
@@ -183,10 +192,9 @@ def _final_progress(snapshot: Snapshot) -> list[str]:
     """Who has wagered, or answered, in the Final and who the host is still waiting for."""
     if snapshot.clue.status is ClueStatus.WAGERING:
         done = {answer.user_id for answer in snapshot.answers}
-        what, then = "wagered", "Post the clue once everyone has. Without a wager, a player can't answer."
+        then = "Post the clue once everyone has wagered. Without a wager, a player can't answer."
     else:
         done = {answer.user_id for answer in snapshot.answers if answer.response}
-        what, then = "answered", "Lock the answers when time is up. They can change them until then."
+        then = "The answers lock when time is up, or you can lock them now."
     waiting = [player for player in snapshot.players if player.user_id not in done]
-    return [f"**{len(done)} of {len(snapshot.players)}** have {what}."
-            + (f" Waiting for: {_names(waiting)}." if waiting else ""), then]
+    return [f"Waiting for: {_names(waiting)}." if waiting else "Everyone is in!", then]

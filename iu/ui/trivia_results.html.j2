@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+    {% include "trivia_style.css.j2" %}
+
+    header { text-align: center; font-weight: 800; text-transform: uppercase; color: #111; }
+    header small { display: block; font-size: 30px; letter-spacing: 10px; color: #ff4980; }
+    header span {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: 60px;
+        line-height: 1.2;
+    }
+
+    /* The columns stand on the bottom edge of the image, each as tall as its place */
+    .podium {
+        flex: 1;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 14px;
+        margin-bottom: -34px;
+    }
+    .player {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 240px;
+        text-align: center;
+        font-weight: 800;
+        color: #111;
+    }
+    .player .picture { width: 104px; height: 104px; margin: 0 auto 10px; font-size: 48px; border: 6px solid #fff; }
+    .player span {
+        display: -webkit-box;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        font-size: 26px;
+        line-height: 1.2;
+    }
+    .player b { display: block; margin-bottom: 12px; font-size: 40px; line-height: 1.1; }
+    .column {
+        height: 150px;
+        padding-top: 18px;
+        font-size: 48px;
+        line-height: 1.1;
+        color: #fff;
+        background: #111;
+        border-top: 10px solid #ff4980;
+    }
+    .column small { display: block; margin-top: 10px; font-size: 30px; }
+
+    .top { flex-grow: 1.35; max-width: 320px; }
+    .top .picture { width: 136px; height: 136px; font-size: 64px; }
+    .top span { font-size: 32px; }
+    .top b { font-size: 50px; }
+    .top .column { font-size: 80px; }
+    .first .column { height: 460px; color: #111; background: #ffc83d; border-color: #fff; }
+    .second .column { height: 350px; color: #111; background: #d5dae2; border-color: #fff; }
+    .third .column { height: 250px; color: #111; background: #dd9a5b; border-color: #fff; }
+    .first .picture { border-color: #ffc83d; }
+    .first::before { content: "👑"; display: block; font-size: 52px; line-height: 1.1; }
+</style>
+</head>
+<body>
+    <header><small>Final results</small><span>{{ title }}</span></header>
+    <div class="podium">
+        {% for player in columns %}
+        <div class="player {{ {1: 'top first', 2: 'top second', 3: 'top third'}.get(player.place, '') }}">
+            {% if player.picture %}<img class="picture" src="{{ player.picture }}">
+            {% else %}<i class="picture">{{ player.name[:1] }}</i>{% endif %}
+            <span>{{ player.name }}</span><b>{{ player.score }}</b>
+            <div class="column">{{ player.place }}{% if player.hearts is not none %}<small>+{{ player.hearts }} 💜</small>{% endif %}</div>
+        </div>
+        {% endfor %}
+    </div>
+</body>
+</html>

@@ -3,23 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <style>
-    * { box-sizing: border-box; }
-    body {
-        margin: 0;
-        width: {{ width }}px;
-        height: {{ height }}px;
-        padding: 34px 40px;
-        display: flex;
-        flex-direction: column;
-        gap: 22px;
-        font-family: Avenir, "Avenir Next", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        background-color: #ffb8c6;
-        background-image:
-            radial-gradient(at 10% 20%, #fad0c4 0, transparent 50%),
-            radial-gradient(at 90% 10%, #ffd1ff 0, transparent 50%),
-            radial-gradient(at 30% 80%, #ff9a9e 0, transparent 50%),
-            radial-gradient(at 80% 90%, #ffbd59 0, transparent 60%);
-    }
+    {% include "trivia_style.css.j2" %}
 
     /* --- THE CLUES --- */
     .board {
@@ -83,20 +67,22 @@
     .player {
         flex: 0 0 calc((100% - {{ (per_row - 1) * 14 }}px) / {{ per_row }});
         min-width: 0;       /* a long name is cut off instead of widening its box */
-        height: 72px;
-        padding: 0 18px;
+        height: 96px;
+        padding: 0 16px;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 12px;
+        gap: 14px;
         font-weight: 700;
-        font-size: 28px;
+        font-size: 26px;
+        line-height: 1.2;
         color: #111;
         background: #fff;
         border-left: 10px solid #111;
     }
-    .player span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .player b { font-size: 36px; }
+    .player .picture { width: 68px; height: 68px; font-size: 32px; }
+    .player div { min-width: 0; }
+    .player span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .player b { display: block; font-size: 36px; line-height: 1.1; }
     .player.picker { color: #fff; background: #111; border-color: #ff4980; }
 </style>
 </head>
@@ -114,7 +100,11 @@
     {% if players %}
     <div class="scores">
         {% for player in players %}
-        <div class="player {{ 'picker' if player.is_picker }}"><span>{{ player.name }}</span><b>{{ player.score }}</b></div>
+        <div class="player {{ 'picker' if player.is_picker }}">
+            {% if player.picture %}<img class="picture" src="{{ player.picture }}">
+            {% else %}<i class="picture">{{ player.name[:1] }}</i>{% endif %}
+            <div><span>{{ player.name }}</span><b>{{ player.score }}</b></div>
+        </div>
         {% endfor %}
     </div>
     {% endif %}

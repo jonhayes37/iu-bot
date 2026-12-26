@@ -30,7 +30,9 @@ def _server(databases, monkeypatch):
     monkeypatch.setattr(trivia, "BUZZ_WINDOW_SECONDS", 0)
     monkeypatch.setattr(trivia, "_post_lock", asyncio.Lock())
     monkeypatch.setattr(trivia, "_board_lock", asyncio.Lock())
-    image = mock.AsyncMock(side_effect=lambda _: io.BytesIO(b"PNG"))
+    monkeypatch.setattr(trivia, "_deadlines", {})
+    monkeypatch.setattr(trivia, "results_image", mock.AsyncMock(return_value=None))
+    image = mock.AsyncMock(side_effect=lambda *_: io.BytesIO(b"PNG"))
     monkeypatch.setattr(trivia, "board_image", image)
     server = make_server()
     server.board_image = image
@@ -144,7 +146,7 @@ class TestBuzzing:
         await TriviaBuzzButton(clue).callback(server.interaction(BO))
         await _drawn()
 
-        assert "could not show who buzzed first" in caplog.text
+        assert "could not show who is up" in caplog.text
         assert db.get_snapshot(game_id).waiting[0].user_id == BO
 
     async def test_a_game_ended_during_the_wait_draws_nothing(self, server, game_id):
@@ -199,8 +201,18 @@ class TestWagers:
 
         reply = await self._submit(server, await self._form(server, clue, ALEX), ALEX, typed)
 
-        assert "whole number from 0 to 1000" in reply.content and reply.ephemeral
+        assert "You must wager between 0 and 1000!" in reply.content and reply.ephemeral
         assert not db.get_snapshot(game_id).answers
+
+    async def test_someone_with_points_wagers_at_least_one(self, server, game_id):
+        db.adjust_score(game_id, ALEX, 1500)
+        clue = clue_id(game_id, 2, 400)
+        db.pick_clue(clue)
+        form = await self._form(server, clue, ALEX)
+
+        assert form.to_dict()["components"][0]["label"] == "How much will you wager? (1 to 1500)"
+        assert "between 1 and 1500!" in (await self._submit(server, form, ALEX, "0")).content
+        assert "wagered **1**" in (await self._submit(server, form, ALEX, "1")).content
 
     async def test_who_cannot_wager_is_told_why(self, server, game_id):
         clue = clue_id(game_id, 2, 400)
@@ -236,7 +248,7 @@ class TestWagers:
         await self._submit(server, await self._form(server, clue, BO), BO, "777")
 
         assert "777" not in only_post(server.thread)["embed"].description
-        assert "**1 of 3** have wagered" in only_post(server.dm)["embed"].description
+        assert "**Wagers:**\n777 - Bo\n\nWaiting for: Alex, Cai." in only_post(server.dm)["embed"].description
 
     async def test_the_button_survives_a_restart(self, interaction):
         rebuilt = await TriviaWagerButton.from_custom_id(
@@ -263,7 +275,7 @@ class TestFinalAnswers:
         await form.on_submit(press)
 
         assert press.sent[0].ephemeral and r"My \*guess\*" in press.sent[0].content
-        assert "**1 of 3** have answered" in only_post(server.dm)["embed"].description
+        assert "Waiting for: Alex, Cai." in only_post(server.dm)["embed"].description
         assert (await self._form(server, clue, BO)).answer.default == "My *guess*"
 
     async def test_only_players_who_wagered_can_answer_and_only_in_time(self, server, game_id, execute):
@@ -332,7 +344,7 @@ class TestDrawing:
         assert only_post(server.thread)["files"][0].fp.read() == b"PNG"
 
     async def test_without_an_image_the_board_is_text(self, server, game_id):
-        server.board_image.side_effect = lambda _: None
+        server.board_image.side_effect = lambda *_: None
         await show_board(server.client, game_id)
         assert "Category 1-1: 200" in only_post(server.thread)["content"] and not only_post(server.thread)["files"]
 

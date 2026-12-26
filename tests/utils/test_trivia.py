@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from testsupport.trivia import game_text
-from utils.trivia import GameFileError, NewClue, hearts_for_place, places, read_game_file, wager_limit
+from utils.trivia import GameFileError, NewClue, hearts_for_place, places, read_game_file, wager_limit, wager_minimum
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "docs" / "trivia" / "example.txt"
 
@@ -111,6 +111,10 @@ class TestProblems:
 ])
 def test_a_wager_can_be_the_whole_score_or_the_rounds_minimum_limit(round_number, score, limit):
     assert wager_limit(round_number, score) == limit
+
+
+def test_only_someone_with_points_has_to_wager_some():
+    assert [wager_minimum(score) for score in (-200, 0, 1, 5000)] == [0, 0, 1, 1]
 
 
 @pytest.mark.parametrize("scores, expected", [

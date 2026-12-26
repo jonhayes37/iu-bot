@@ -106,13 +106,13 @@ class TestFinalClue:
 
         db.lock_answers(clue)
         text = _clue(game_id)
-        assert r"📝 **Bo** said “Guess\_Bo”…" in text
+        assert "\n⏳ Time is up!\n📝 **Bo** said “Guess\\_Bo”…" in text
         assert "Cai" not in text and "Final answer" not in text and "100" not in text
 
         rule_all(game_id, Ruling.RIGHT, Ruling.WRONG)
         text = _clue(game_id)
         assert r"✅ **Bo** said “Guess\_Bo” +100" in text and "❌ **Cai** said “(no answer)” -200" in text
-        assert text.endswith("**Answer: Final answer**")
+        assert text.endswith("**Answer: Final answer**") and "Time is up" not in text
 
 
 class TestPanel:
@@ -121,7 +121,7 @@ class TestPanel:
     def test_between_clues_it_says_who_picks(self, game_id):
         assert "**Round 1:** **Alex** picks." in _panel(game_id)
         assert "**Category 1-3** for how much?" in _panel(game_id, category=3)
-        assert "**Scores:** Alex 0, Bo 0, Cai 0" in _panel(game_id)
+        assert "**Scores:**\n0 - Alex\n0 - Bo\n0 - Cai" in _panel(game_id)
 
     def test_a_clue_to_read_shows_the_answer_and_the_media_note(self, game_id, execute):
         clue = clue_id(game_id, 1, 200)
@@ -151,20 +151,21 @@ class TestPanel:
         db.save_wager(clue, ALEX, 50)
         assert "**Alex** wagered **50**. Read it out" in _panel(game_id)
 
-    def test_the_final_counts_wagers_and_then_answers(self, game_id, execute):
+    def test_the_final_lists_wagers_and_who_is_still_to_answer(self, game_id, execute):
         skip_to(execute, Database.TRIVIA, game_id, 3)
         assert "Open the Final" in _panel(game_id)
         clue = db.get_snapshot(game_id).board[0].clue_id
         db.pick_clue(clue)
+        assert "**Wagers:** none yet" in _panel(game_id)
         db.save_wager(clue, BO, 5)
-        assert "**1 of 3** have wagered. Waiting for: Alex, Cai." in _panel(game_id)
+        assert "**Wagers:**\n5 - Bo\n\nWaiting for: Alex, Cai." in _panel(game_id)
 
-        for user_id in (ALEX, CAI):
-            db.save_wager(clue, user_id, 5)
-        assert "**3 of 3** have wagered.\n" in _panel(game_id)
+        db.save_wager(clue, ALEX, 0)
+        db.save_wager(clue, CAI, 900)
+        assert "**Wagers:**\n900 - Cai\n5 - Bo\n0 - Alex\n\nEveryone is in!" in _panel(game_id)
         db.post_clue(clue)
         db.save_response(clue, BO, "x")
-        assert "**1 of 3** have answered. Waiting for: Alex, Cai." in _panel(game_id)
+        assert "0 - Alex\n\nWaiting for: Alex, Cai.\nThe answers lock when time is up" in _panel(game_id)
 
         db.lock_answers(clue)
         rule_all(game_id, *[Ruling.RIGHT] * 3)

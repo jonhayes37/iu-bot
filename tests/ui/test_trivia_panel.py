@@ -17,7 +17,9 @@ from testsupport.trivia import (
 )
 from testsupport.ui import button_labels, match_custom_id
 from ui import trivia
-from ui.trivia import TriviaHostButton, finish, panel_view, show_board, show_clue, show_panel
+from ui.trivia import TriviaHostButton, finish, panel_view, show_board, show_clue, show_everything, show_panel
+
+_real_sleep = asyncio.sleep         # some tests replace it
 
 
 @pytest.fixture(name="server")
@@ -25,10 +27,14 @@ def _server(databases, monkeypatch):
     databases(Database.TRIVIA, Database.MERCH)
     monkeypatch.setattr(trivia, "_post_lock", asyncio.Lock())
     monkeypatch.setattr(trivia, "_board_lock", asyncio.Lock())
-    image = mock.AsyncMock(side_effect=lambda _: io.BytesIO(b"PNG"))
+    monkeypatch.setattr(trivia, "_deadlines", {})
+    results = mock.AsyncMock(return_value=None)
+    monkeypatch.setattr(trivia, "results_image", results)
+    image = mock.AsyncMock(side_effect=lambda *_: io.BytesIO(b"PNG"))
     monkeypatch.setattr(trivia, "board_image", image)
     server = make_server()
     server.board_image = image
+    server.results_image = results
     return server
 
 
@@ -46,6 +52,12 @@ async def _press(server, *labels):
     """The host presses these buttons one after the other, each on the panel as it is by then."""
     for label in labels:
         await _buttons(server)[label].callback(server.interaction(HOST))
+
+
+async def _settle():
+    """Lets background work run until it waits for something."""
+    for _ in range(30):
+        await _real_sleep(0)
 
 
 def _clue_post(server):
@@ -71,18 +83,23 @@ class TestPlayingAClue:
 
         assert _buttons(server)["Start the game"].item.disabled
 
-    async def test_every_button_is_blue_except_wrong(self, server, game_id):
-        styles = set()
+    async def test_buttons_that_go_back_are_grey_and_none_ask_for_their_own_row(self, server, game_id):
+        seen = {}
         await show_panel(server.client, game_id)
         for label in ("Category 1-3", "200", "Post clue"):
-            styles |= {button.item.style for button in _buttons(server).values()}
+            seen |= _buttons(server)
             await _press(server, label)
-        buzzed(db.get_playing_game().current_clue_id, ALEX)
+        buzzed(db.get_playing_game().current_clue_id, ALEX, BO)
         await show_panel(server.client, game_id)
-        ruling = {label: button.item.style for label, button in _buttons(server).items()}
+        await _press(server, "Wrong")
+        seen |= _buttons(server)
+        await _press(server, "Right")
+        seen |= _buttons(server)
 
-        assert styles == {discord.ButtonStyle.primary}
-        assert ruling == {"Right": discord.ButtonStyle.primary, "Wrong": discord.ButtonStyle.secondary}
+        grey = {label for label, button in seen.items() if button.item.style is discord.ButtonStyle.secondary}
+        assert grey == {"Back", "Put it back", "Wrong", "Undo", "Undo the last ruling"}
+        assert all(seen[label].item.style is discord.ButtonStyle.primary for label in seen.keys() - grey)
+        assert all(button.item.row is None for button in seen.values())
 
     async def test_from_picking_to_the_next_board(self, server, game_id):
         await show_board(server.client, game_id)
@@ -270,6 +287,8 @@ class TestFinal:
         await show_panel(server.client, game_id)
 
         await _press(server, "Open the Final")
+        [board, wagering] = server.thread.posts
+        assert wagering == db.get_playing_game().clue_message_id      # the image stays above it, as it was
         assert _buttons(server)["Post clue"].item.disabled          # nobody has wagered
         clue = db.get_playing_game().current_clue_id
         for user_id, wager in ((ALEX, 100), (BO, 500), (CAI, 0)):
@@ -284,6 +303,7 @@ class TestFinal:
         assert list(_buttons(server)) == ["Right", "Wrong", "Undo"]
         await _press(server, "Wrong", "Right", "Wrong")
         assert list(_buttons(server)) == ["Finish and award hearts", "Finish without hearts", "Undo the last ruling"]
+        assert list(server.thread.posts) == [board, wagering] and server.board_image.await_count == 1
         await _press(server, "Finish and award hearts")
 
         assert "🥇 **Bo**: 500 · +15 💜" in list(server.thread.posts.values())[-1]["embed"].description
@@ -312,8 +332,84 @@ class TestFinal:
         assert button_labels(_clue_post(server)["view"]) == ["Answer"]
 
 
+class TestFinalCountdown:
+    """The Final's answers lock by themselves when time is up."""
+
+    ends: list[asyncio.Event]
+
+    @pytest.fixture(autouse=True)
+    def _waits(self, monkeypatch):
+        """Each countdown ends when its event in `ends` is set."""
+        monkeypatch.setattr(type(self), "ends", [], raising=False)
+
+        async def wait(seconds):
+            assert seconds == trivia.FINAL_SECONDS + trivia.LATE_ANSWER_SECONDS == 62
+            self.ends.append(asyncio.Event())
+            await self.ends[-1].wait()
+        monkeypatch.setattr(trivia.asyncio, "sleep", wait)
+
+    async def _time_passes(self, countdown):
+        """Lets this countdown run out."""
+        await _settle()
+        self.ends[countdown].set()
+        await _settle()
+
+    async def _open(self, server, game_id, execute):
+        opened_final(execute, Database.TRIVIA, game_id, {BO: 0, CAI: 0})
+        await show_everything(server.client, game_id)
+        await _settle()
+
+    async def test_when_time_is_up_the_host_judges(self, server, game_id, execute):
+        await self._open(server, game_id, execute)
+        assert "⏳ Answer <t:" in _clue_post(server)["embed"].description
+
+        await self._time_passes(0)
+
+        assert "⏳ Time is up!" in _clue_post(server)["embed"].description and _clue_post(server)["view"] is None
+        assert list(_buttons(server)) == ["Right", "Wrong", "Undo"]
+
+    async def test_redrawing_does_not_give_more_time(self, server, game_id, execute):
+        await self._open(server, game_id, execute)
+
+        await show_everything(server.client, game_id)
+        await _settle()
+
+        assert len(self.ends) == 1
+
+    async def test_undo_gives_a_new_countdown_that_the_old_one_does_not_end(self, server, game_id, execute):
+        await self._open(server, game_id, execute)
+        await _press(server, "Lock answers", "Undo")
+        await _settle()
+
+        await self._time_passes(0)
+        assert db.get_snapshot(game_id).clue.status is ClueStatus.OPEN
+
+        await self._time_passes(1)
+        assert db.get_snapshot(game_id).clue.status is ClueStatus.JUDGING
+
+    async def test_nothing_happens_if_the_game_ended_meanwhile(self, server, game_id, execute):
+        await self._open(server, game_id, execute)
+        await finish(server.client, game_id, award_hearts=False)
+        posts = len(server.thread.posts)
+
+        await self._time_passes(0)
+
+        assert len(server.thread.posts) == posts
+
+
 class TestFinish:
     """Ending a game when something is missing."""
+
+    async def test_the_results_are_an_image_with_everyones_picture(self, server, game_id):
+        server.results_image.return_value = io.BytesIO(b"PNG")
+
+        await finish(server.client, game_id, award_hearts=True)
+
+        post = only_post(server.thread)
+        assert post["file"].filename == "results.png" and "embed" not in post
+        title, standings, hearts_awarded, pictures = server.results_image.call_args.args
+        assert (title, len(standings), hearts_awarded) == ("Night 5", 3, True)
+        assert set(pictures) == {ALEX, BO, CAI}
 
     async def test_a_game_ends_once(self, server, game_id):
         assert await finish(server.client, game_id, award_hearts=True)

@@ -8,8 +8,8 @@ says which game or clue it is for, so old buttons keep working after a restart a
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from collections.abc import Awaitable, Callable, Coroutine
+from datetime import datetime, timedelta
 
 import discord
 
@@ -17,16 +17,18 @@ from config import Channel
 from db import trivia as db
 from db.trivia import BuzzResult, Clue, ClueStatus, GameStatus, JoinResult, Ruling, Snapshot
 from ui.base import SafeModal, report_interaction_error, reports_errors
-from ui.trivia_board import board_image, board_text
+from ui.trivia_board import board_image, board_text, profile_pictures, results_image
 from ui.trivia_text import (
     FINAL_SECONDS, clue_embed, hearts_announcement, lobby_embed, panel_embed, standings_embed
 )
-from utils.trivia import FINAL_ROUND, MAX_PLAYERS, wager_limit
+from utils.trivia import FINAL_ROUND, MAX_PLAYERS, wager_limit, wager_minimum
 
 logger = logging.getLogger('iu-bot')
 
 # After the first buzz, how long to wait for others whose presses are still on their way
 BUZZ_WINDOW_SECONDS = 1.0
+# How long after the Final's countdown an answer sent in the last moment still counts
+LATE_ANSWER_SECONDS = 2
 # Short enough for all of them to fit in one post
 MAX_FINAL_ANSWER_LENGTH = 100
 
@@ -41,7 +43,7 @@ _JOIN_REPLIES = {
     JoinResult.FULL: f"❌ This game is full ({MAX_PLAYERS} players).",
     JoinResult.NOT_PLAYING: "❌ This game is over.",
 }
-# Every button is blue, except a locked buzzer and "Wrong", which is easier to tell from "Right" in grey
+# Buttons that go ahead are blue. "Wrong", a locked buzzer, and any that go back or undo something are grey
 BUTTON_STYLE = discord.ButtonStyle.primary
 GREY = discord.ButtonStyle.secondary
 TOO_LATE = "🔒 It's too late for that now."
@@ -53,6 +55,8 @@ _post_lock = asyncio.Lock()
 _board_lock = asyncio.Lock()
 # Clues whose buzzers are about to lock, and the tasks doing it (asyncio needs them kept until they finish)
 _closing: set[int] = set()
+# When the Final's answers lock. It isn't saved: if the bot restarts, /trivia-panel starts the time again
+_deadlines: dict[int, datetime] = {}
 _tasks: set[asyncio.Task] = set()
 
 
@@ -99,12 +103,12 @@ async def _show(channel: discord.abc.Messageable, message_id: int | None, rememb
     remember(message.id)
 
 
-async def show_clue(client: discord.Client, game_id: int, answer_by=None):
+async def show_clue(client: discord.Client, game_id: int):
     """Brings the post with the current clue up to date. While only the host may see the clue, there is none."""
     async with _post_lock:
         snapshot = db.get_snapshot(game_id)
         message_id = snapshot.game.clue_message_id
-        embed = clue_embed(snapshot, answer_by)
+        embed = clue_embed(snapshot, _deadlines.get(snapshot.game.current_clue_id))
         thread = await _thread(client, snapshot)
         if embed is None:
             if message_id is not None:          # the clue was picked by mistake and put back
@@ -144,7 +148,8 @@ async def show_board(client: discord.Client, game_id: int, repost: bool = False)
     async with _board_lock:
         snapshot = db.get_snapshot(game_id)
         thread = await _thread(client, snapshot)
-        image = await board_image(snapshot)
+        image = await board_image(snapshot, await profile_pictures(
+            thread.guild, [player.user_id for player in snapshot.players]))
         text = None if image else board_text(snapshot)
         files = [discord.File(image, filename="board.png")] if image else []
         old_id = snapshot.game.board_message_id
@@ -168,6 +173,7 @@ async def show_everything(client: discord.Client, game_id: int):
         db.lock_answers(snapshot.clue.clue_id)      # someone buzzed just before a restart
     await show_panel(client, game_id, resend=True)
     if snapshot.game.picker_id is not None:
+        _start_final_timer(client, game_id)
         await show_clue(client, game_id)
         await show_board(client, game_id)
 
@@ -229,23 +235,51 @@ class TriviaBuzzButton(discord.ui.DynamicItem[discord.ui.Button], template=r"tri
             return
         if self.clue_id not in _closing:
             _closing.add(self.clue_id)
-            task = asyncio.create_task(_lock_buzzers(interaction.client, self.clue_id))
-            _tasks.add(task)
-            task.add_done_callback(_tasks.discard)
+            _run_later(_lock_buzzers(interaction.client, self.clue_id))
         await interaction.response.defer()
+
+
+def _run_later(work: Coroutine):
+    """Runs something in the background."""
+    task = asyncio.create_task(work)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
 
 async def _lock_buzzers(client: discord.Client, clue_id: int):
     """Gives everyone's presses a moment to arrive, then locks the buzzers and shows who is up."""
     await asyncio.sleep(BUZZ_WINDOW_SECONDS)
     _closing.discard(clue_id)       # before drawing: the host may reopen the buzzers while that is going on
+    await _lock_and_show(client, clue_id)
+
+
+def _start_final_timer(client: discord.Client, game_id: int):
+    """Starts the countdown if the Final's answers are open and it isn't running yet."""
+    snapshot = db.get_snapshot(game_id)
+    clue = snapshot.clue
+    if clue is None or not clue.is_final or clue.status is not ClueStatus.OPEN or clue.clue_id in _deadlines:
+        return
+    _deadlines[clue.clue_id] = deadline = discord.utils.utcnow() + timedelta(seconds=FINAL_SECONDS)
+    _run_later(_lock_final(client, clue.clue_id, deadline))
+
+
+async def _lock_final(client: discord.Client, clue_id: int, deadline: datetime):
+    """Locks the Final's answers when time is up, unless the host already did."""
+    await asyncio.sleep(FINAL_SECONDS + LATE_ANSWER_SECONDS)
+    if _deadlines.get(clue_id) is deadline:         # otherwise it was locked, and maybe reopened with more time
+        del _deadlines[clue_id]
+        await _lock_and_show(client, clue_id)
+
+
+async def _lock_and_show(client: discord.Client, clue_id: int):
+    """Stops new answers to a clue and shows who is up."""
     try:
         db.lock_answers(clue_id)
         game = db.get_playing_game()
         if game is not None:
             await asyncio.gather(show_clue(client, game.game_id), show_panel(client, game.game_id))
     except Exception:
-        logger.exception("Trivia: could not show who buzzed first on clue %s. /trivia-panel draws it again.", clue_id)
+        logger.exception("Trivia: could not show who is up on clue %s. /trivia-panel draws it again.", clue_id)
 
 
 # --- Wagers and the Final's answers ------------------------------------------------------------
@@ -253,18 +287,20 @@ async def _lock_buzzers(client: discord.Client, clue_id: int):
 class WagerModal(SafeModal):
     """Asks a player how much to wager."""
 
-    def __init__(self, clue: Clue, limit: int):
+    def __init__(self, clue: Clue, score: int):
         super().__init__(title="Your wager")
         self.clue = clue
-        self.limit = limit
-        self.amount = discord.ui.TextInput(max_length=7, placeholder="0")
-        self.add_item(discord.ui.Label(text=f"How much? (0 to {limit})", component=self.amount))
+        self.least = wager_minimum(score)
+        self.most = wager_limit(clue.round, score)
+        self.amount = discord.ui.TextInput(max_length=7, placeholder=str(self.least))
+        self.add_item(discord.ui.Label(text=f"How much will you wager? ({self.least} to {self.most})",
+                                       component=self.amount))
 
     # pylint: disable=arguments-differ
     async def on_submit(self, interaction: discord.Interaction):
         typed = self.amount.value.strip().replace(",", "")
-        if not typed.isdecimal() or int(typed) > self.limit:
-            await interaction.response.send_message(f"❌ A wager is a whole number from 0 to {self.limit}. "
+        if not typed.isdecimal() or not self.least <= int(typed) <= self.most:
+            await interaction.response.send_message(f"❌ You must wager between {self.least} and {self.most}! "
                                                     "Press the button to try again.", ephemeral=True)
             return
         if not db.save_wager(self.clue.clue_id, interaction.user.id, int(typed)):
@@ -299,8 +335,7 @@ class TriviaWagerButton(discord.ui.DynamicItem[discord.ui.Button], template=r"tr
         elif not snapshot.clue.is_final and user_id != snapshot.clue.picked_by:
             text = f"Only {snapshot.name(snapshot.clue.picked_by)} plays this Daily Double."
         else:
-            limit = wager_limit(snapshot.clue.round, snapshot.score(user_id))
-            await interaction.response.send_modal(WagerModal(snapshot.clue, limit))
+            await interaction.response.send_modal(WagerModal(snapshot.clue, snapshot.score(user_id)))
             return
         await interaction.response.send_message(text, ephemeral=True)
 
@@ -416,16 +451,21 @@ class TriviaHostButton(
         except discord.HTTPException as ex:
             await report_interaction_error(interaction, ex, next_step=REDRAW_HINT)
 
-    async def _draw(self, client: discord.Client, changed: bool, *, board: bool = False, repost: bool = False,
-                    answer_by=None):
+    async def _draw(self, client: discord.Client, changed: bool, *, board: bool = False, repost: bool = False):
         """
         Draws the clue and the panel, and the board if this step changed it. The first two are drawn even if
         nothing changed, so pressing a button again repairs a post that Discord refused the first time.
         """
-        steps = [show_clue(client, self.game_id, answer_by), show_panel(client, self.game_id)]
+        _start_final_timer(client, self.game_id)
+        steps = [show_clue(client, self.game_id), show_panel(client, self.game_id)]
         if changed and (board or repost):
             steps.append(show_board(client, self.game_id, repost))
         await _each(*steps)
+
+    def _in_final(self) -> bool:
+        """Whether the Final has been opened. Its image is left alone from then until the results."""
+        clue = db.get_snapshot(self.game_id).clue
+        return clue is not None and clue.is_final
 
     async def _on_start(self, client: discord.Client):
         await self._draw(client, db.begin_first_board(self.game_id), repost=True)
@@ -437,14 +477,13 @@ class TriviaHostButton(
 
     async def _on_pick(self, client: discord.Client):
         picked = db.pick_clue(self.target)
-        is_final = db.get_snapshot(self.game_id).round == FINAL_ROUND
-        await self._draw(client, picked, board=True, repost=picked and is_final)
+        await self._draw(client, picked, board=not self._in_final())
 
     async def _on_post(self, client: discord.Client):
-        posted = db.post_clue(self.target)
-        await self._draw(client, posted, answer_by=discord.utils.utcnow() + timedelta(seconds=FINAL_SECONDS))
+        await self._draw(client, db.post_clue(self.target))
 
     async def _on_lock(self, client: discord.Client):
+        _deadlines.pop(self.target, None)
         await self._draw(client, db.lock_answers(self.target))
 
     async def _on_right(self, client: discord.Client):
@@ -455,7 +494,8 @@ class TriviaHostButton(
 
     async def _rule(self, client: discord.Client, ruling: Ruling):
         ruled = db.rule(self.target, self.user_id, ruling)
-        await self._draw(client, ruled, repost=not db.get_snapshot(self.game_id).in_progress)
+        done = not db.get_snapshot(self.game_id).in_progress
+        await self._draw(client, ruled, repost=done and not self._in_final())
 
     async def _on_nobody(self, client: discord.Client):
         closed = db.close_unanswered(self.target)
@@ -464,7 +504,7 @@ class TriviaHostButton(
         await self._draw(client, closed, repost=True)
 
     async def _on_undo(self, client: discord.Client):
-        await self._draw(client, db.undo(self.target), board=True)
+        await self._draw(client, db.undo(self.target), board=not self._in_final())
 
     async def _on_finish(self, client: discord.Client):
         # target is 1 to award hearts
@@ -480,7 +520,10 @@ async def finish(client: discord.Client, game_id: int, award_hearts: bool) -> bo
     title = snapshot.game.title
     thread = await _thread(client, snapshot)
     embed = standings_embed(title, standings, award_hearts)
-    steps = [thread.send(embed=embed), show_finished_panel(client, snapshot, embed)]
+    image = await results_image(title, standings, award_hearts, await profile_pictures(
+        thread.guild, [standing.user_id for standing in standings])) if standings else None
+    results = {"file": discord.File(image, filename="results.png")} if image else {"embed": embed}
+    steps = [thread.send(**results), show_finished_panel(client, snapshot, embed)]
     if award_hearts and standings:
         steps.append(_announce_hearts(thread.guild, hearts_announcement(title, standings)))
     await _each(*steps)
@@ -537,22 +580,22 @@ def _panel_buttons(snapshot: Snapshot, category: int | None) -> list[TriviaHostB
         buttons = [TriviaHostButton("pick", game_id, option.clue_id, label=str(option.value),
                                     disabled=option.status is not ClueStatus.HIDDEN)
                    for option in snapshot.board if option.category_position == category]
-        return buttons + [TriviaHostButton("category", game_id, label="Back", row=1)]
+        return buttons + [TriviaHostButton("category", game_id, label="Back", style=GREY)]
     else:
         left = {option.category_position for option in snapshot.board if option.status is ClueStatus.HIDDEN}
         buttons = [TriviaHostButton("category", game_id, option.category_position, label=option.category,
                                     disabled=option.category_position not in left)
                    for option in {clue.category_position: clue for clue in snapshot.board}.values()]
     if clue is not None:
-        buttons.append(TriviaHostButton("undo", game_id, clue.clue_id, label="Undo the last ruling", row=4))
+        buttons.append(TriviaHostButton("undo", game_id, clue.clue_id, label="Undo the last ruling", style=GREY))
     return buttons
 
 
 def _clue_buttons(snapshot: Snapshot) -> list[TriviaHostButton]:
     """The buttons while a clue is being played."""
     game_id, clue = snapshot.game.game_id, snapshot.clue
-    put_back = TriviaHostButton("undo", game_id, clue.clue_id, label="Put it back")
-    undo = TriviaHostButton("undo", game_id, clue.clue_id, label="Undo", row=1)
+    put_back = TriviaHostButton("undo", game_id, clue.clue_id, label="Put it back", style=GREY)
+    undo = TriviaHostButton("undo", game_id, clue.clue_id, label="Undo", style=GREY)
     post = TriviaHostButton("post", game_id, clue.clue_id, label="Post clue",
                             disabled=clue.is_final and not snapshot.answers)
     if clue.status is ClueStatus.WAGERING:
