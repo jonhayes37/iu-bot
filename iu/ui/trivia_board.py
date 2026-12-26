@@ -6,7 +6,6 @@ import io
 import itertools
 import logging
 from collections.abc import Sequence
-from pathlib import Path
 
 import discord
 from jinja2 import Environment, FileSystemLoader
@@ -33,7 +32,7 @@ logger = logging.getLogger('iu-bot')
 _pictures: dict[str, str] = {}
 
 # autoescape: category and player names end up in a page Chromium opens
-_templates = Environment(loader=FileSystemLoader(Path(__file__).parent), autoescape=True)
+_templates = Environment(loader=FileSystemLoader(bracket_renderer.TEMPLATE_DIR), autoescape=True)
 
 
 async def profile_pictures(guild: discord.Guild, user_ids: Sequence[int]) -> dict[int, str]:

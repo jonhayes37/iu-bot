@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
-TEMPLATE_DIR = Path(__file__).resolve().parent.parent / 'iu' / 'ui'
+TEMPLATE_DIR = Path(__file__).resolve().parent.parent / 'iu' / 'ui' / 'templates'
 
 def build_preview():
     env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=True)

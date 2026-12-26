@@ -4,14 +4,15 @@ import asyncio
 import contextlib
 import io
 import logging
-import os
+from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 from playwright.async_api import async_playwright
 from db.tournaments import get_bracket_render_data
 
 logger = logging.getLogger('iu-bot')
 
-TEMPLATE_DIR = os.path.dirname(os.path.abspath(__file__))
+# The Jinja2 templates of every image, the tournament brackets and trivia
+TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 # How long Chromium may sit unused before it is shut down (it holds a few hundred MB of memory)
 BROWSER_IDLE_SECONDS = 300
