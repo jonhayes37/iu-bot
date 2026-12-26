@@ -22,6 +22,7 @@ Most features are used through Discord's `/` commands. A few only work in a part
 - [New releases playlist](#new-releases-playlist)
 - [Watch parties and events](#watch-parties-and-events)
 - [Potpourri playlists](#potpourri-playlists)
+- [Trivia nights](#trivia-nights)
 - [Bot status](#bot-status)
 
 ## Welcoming members
@@ -67,6 +68,8 @@ Hearts are the server's currency. Spend them on perks in the Merch Booth.
 - **Popular posts:** when a message gets reactions from 5 different people, its author earns 3 hearts.
 - **Tournaments:** vote in every matchup of a round to earn a heart, and one voter wins a bonus
   in each tournament's raffle (see [Tournaments](#tournaments)).
+- **Trivia nights:** 15 hearts for 1st place, 10 for 2nd, 5 for 3rd and 3 for everyone else who played
+  (see [Trivia nights](#trivia-nights)).
 - **Events and giveaways:** admins can award hearts directly or run a random draw.
 
 IU announces heart rewards in `#dispatch-news`.
@@ -431,6 +434,50 @@ Members take turns in a fixed order (`POTPOURRI_ORDER` in [iu/config.py](iu/conf
 last, in a random order that stays the same for the whole playlist, and IU gives you the lines to add for next
 time. Videos in the playlist then count as played; a skipped member's picks, and videos YouTube refused, don't.
 If YouTube's daily limit stops it partway, run the command again after it resets to carry on.
+
+## Trivia nights
+
+A hosted, Jeopardy-style game for up to 8 players: two boards of 6 categories with 5 clues each (200 to 1000, then
+400 to 2000) and a Final. The host reads the clues, plays any clips and judges the answers; IU runs the board, the
+buzzers and the scores.
+
+![The board](docs/trivia/board-preview-clue-picked.png)
+
+### How a game runs
+
+1. **Prepare.** The host writes the game in a text file laid out like [docs/trivia/example.txt](docs/trivia/example.txt)
+   and loads it with `/trivia-upload`. Several games can be loaded ahead, and uploading a title again replaces it
+   until it starts. A file is only accepted when the whole game is there, with one Daily Double (`*` after the value)
+   on the first board and two on the second, and no category name twice on the same board.
+2. **Join.** The host runs `/trivia-start` in the event's thread. Players press **Join** (latecomers can too, until
+   the game ends), and the host gets a private panel by DM. **Start the game** posts the board and draws who picks first.
+3. **Play a clue.** The player whose name is highlighted picks. The host chooses the category and value on the panel,
+   reads the clue out, and presses **Post clue**, which shows the clue and the buzzer together.
+4. **Buzz.** A second after the first press the buzzers lock, and IU lists everyone who pressed in the order Discord
+   received them. There is no time limit on answering: IU waits for the host to press **Right** or **Wrong**.
+   - **Right** earns the clue's value and the next pick.
+   - **Wrong** costs nothing. The next fastest is up, or the buzzers reopen for whoever hasn't tried. Nobody can buzz
+     twice on the same clue.
+5. **Daily Doubles** (one on the first board, two on the second) are played only by whoever picked them, for a wager
+   of up to their score or the board's highest value, whichever is more. A wrong answer loses the wager.
+6. **The Final.** Everyone wagers in secret (up to their score, or 1000 if that's more), then types an answer that
+   can be changed until the host locks them. The host judges from the lowest score up.
+7. **Finish.** IU posts the standings and pays the hearts (or not, for a practice game), and announces them in
+   `#dispatch-news`. Players who are level share the higher prize.
+
+**Undo** on the panel takes back the last ruling, "nobody got it", or a clue picked by mistake. Everything is saved as
+it happens, so if the bot restarts, `/trivia-panel` carries on from the same point.
+
+**For the host:** keep the panel off the screen you share, and give clips neutral names, since a video's title gives
+away the answer. Don't commit a real game file to this repository: it's public.
+
+| Command | Who | Description |
+| --- | --- | --- |
+| `/trivia-upload file` | Admin | Checks and loads a game, and privately shows both boards. If anything is wrong it lists the lines to fix and saves nothing |
+| `/trivia-start game` | Admin | Opens a loaded game in the current thread (suggested as you type). One game is played at a time |
+| `/trivia-panel` | Admin | DMs you a new host panel and redraws the game. Whoever runs it becomes the host |
+| `/trivia-adjust-score player points` | Admin | Adds points to a player, or takes them away with a negative number |
+| `/trivia-end award_hearts` | Admin | Ends the game now with the scores as they are, with or without hearts |
 
 ## Bot status
 

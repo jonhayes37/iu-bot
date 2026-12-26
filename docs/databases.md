@@ -1,6 +1,6 @@
 # Databases
 
-The bot keeps everything it remembers in twelve small SQLite files. This guide covers what is in
+The bot keeps everything it remembers in thirteen small SQLite files. This guide covers what is in
 them, how to look inside, how to fix their file permissions, how to back them up and restore them,
 and how to add a new one. Settings and paths are in the [setup guide](setup.md); deploying and
 Unraid are in the [playbook](playbook.md).
@@ -22,6 +22,7 @@ example `/mnt/user/appdata/iu-bot`).
 | `top_songs.db` | End of year Top 25 lists and honourable mentions since 2020: as typed, and one row per song in one agreed spelling (for statistics). Also each year's final Top 100 and who its songs count for | `eoy_top_songs`, `eoy_list_songs`, `eoy_top_100`, `eoy_top_100_artists` |
 | `hall_of_fame.db` | Hall of Fame nominations, finalists and votes, and who has been inducted (Hall of Famers and lifetime achievement awards) | `hall_of_fame_nominations`, `hof_official_nominees`, `hall_of_fame_votes`, `hall_of_famers`, `lifetime_achievers` |
 | `hmas.db` | HallyU Music Awards categories (retired ones too, inactive), nominations, finalists, votes, winners and suggestions | `hma_categories`, `hma_nominations`, `hma_final_nominees`, `hma_votes`, `hma_winners`, `hma_nominee_artists`, `hma_category_suggestions` |
+| `trivia.db` | Trivia nights: uploaded games with their clues and answers, who played, and every buzz, wager and ruling (scores are added up from these) | `trivia_games`, `trivia_players`, `trivia_clues`, `trivia_answers`, `trivia_adjustments` |
 | `biases.db` | Members' bias cards | `ultimate_biases`, `artist_biases` |
 | `bot.db` | The saved status message, which dates of scheduled events have had their reminder thread, which K-Potpourri dates have had their picks reminder, the end of year posts with buttons and which years are closed, and secret polls with their options and votes | `statuses`, `notified_events`, `potpourri_reminders`, `end_of_year_posts`, `end_of_year_closed`, `secret_polls`, `secret_poll_options`, `secret_poll_votes` |
 
@@ -132,7 +133,7 @@ need to edit them there.
 
 ## Back up and restore
 
-Back up **the whole data folder**: all twelve `.db` files, and `token.json`.
+Back up **the whole data folder**: all thirteen `.db` files, and `token.json`.
 
 ### One consistent copy (recommended)
 
@@ -187,7 +188,7 @@ commands above, which are for one-off copies and for checking. Its settings:
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Backup type | Stop, backup, start for each container | The container is stopped while its folder is copied, so all twelve databases are captured at the same moment (the consistent copy described above). |
+| Backup type | Stop, backup, start for each container | The container is stopped while its folder is copied, so all thirteen databases are captured at the same moment (the consistent copy described above). |
 | Schedule | Daily at 04:00 | The quietest time of day; the bot is offline for only a moment. The Listen Game resumes anything interrupted after a restart. |
 | Destination | `/mnt/user/backups/` | The `backups` share is set to **Array** only, so backups are on parity-protected disks, not on the cache SSD that holds the live data. |
 | Retention | Delete after 7 days, keep at least 3 | Bounds the space used. |

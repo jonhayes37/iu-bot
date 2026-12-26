@@ -233,6 +233,11 @@ class TestRenderHtmlToImage:
         browser.page.set_content.assert_awaited_once_with("<h1>Hi</h1>", wait_until="networkidle")
         browser.page.screenshot.assert_awaited_once_with(type="png")
 
+    async def test_a_page_without_external_files_can_skip_the_wait(self, browser):
+        await render_html_to_image("<h1>Hi</h1>", wait_until="load")
+
+        browser.page.set_content.assert_awaited_once_with("<h1>Hi</h1>", wait_until="load")
+
     async def test_the_default_size_suits_a_large_bracket(self, browser):
         await render_html_to_image("<p>")
 

@@ -136,8 +136,8 @@ class TestAnnouncingANewPlaylist:
         await store_new_release(message)
 
         message.channel.send.assert_awaited_once_with(
-            "🎶 **The 2026 releases playlist is here!**\n"
-            "New releases posted in this channel from December 1, 2025 to November 30, 2026 are added to it: "
+            "**The 2026 releases playlist has been created!**\n"
+            "New releases posted in this channel from December 1, 2025 to November 30, 2026 will be added to it: "
             "https://www.youtube.com/playlist?list=PL2026")
         sent.pin.assert_awaited_once_with(reason="2026 releases playlist")
         message.add_reaction.assert_awaited_once_with(EMOJI_IU)

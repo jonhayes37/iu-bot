@@ -74,6 +74,7 @@ ENV DATA_DIR=/app/data \
     DB_PATH_ROLES=/app/data/roles.db \
     DB_PATH_TOP_SONGS=/app/data/top_songs.db \
     DB_PATH_TOURNAMENTS=/app/data/tournaments.db \
+    DB_PATH_TRIVIA=/app/data/trivia.db \
     HEARTBEAT_PATH=/tmp/iu-bot-heartbeat
 
 USER ${APP_UID}:${APP_GID}
