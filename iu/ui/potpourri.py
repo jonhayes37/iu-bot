@@ -54,9 +54,9 @@ class PicksModal(SafeModal):
             placeholder="https://youtu.be/...\nhttps://youtu.be/...")
         self.add_item(discord.ui.Label(
             text="Your YouTube links",
-            # Discord allows 100 characters. The length limit is only a request: nothing checks it
-            description=f"One video (Youtube URL) per line, up to {MAX_PICKS}. "
-                        "They'll be added in the order you list them. Keep videos under 10 minutes each please!",
+            # Over 100 characters, Discord refuses to open the form.
+            description=f"One YouTube URL per line (up to {MAX_PICKS}), in the order you want them played. "
+                        "Under 10 minutes each!",
             component=self.links))
 
     # pylint: disable=arguments-differ

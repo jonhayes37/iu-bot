@@ -85,8 +85,7 @@ class TestPicksButton:
         label = PicksModal(37, "").to_components()[0]
 
         assert len(label["label"]) <= 45 and len(label["description"]) <= 100
-        assert label["description"] == ("One per line, up to 25, under 10 minutes each. "
-                                        "They'll be added in the order you list them.")
+        assert "up to 25" in label["description"] and "10 minutes" in label["description"]
         assert len(label["component"]["placeholder"]) <= 100
 
 

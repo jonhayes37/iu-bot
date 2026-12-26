@@ -10,7 +10,6 @@ import discord
 from bot import IUBot
 from config import discord_token, log_level
 from db.initialize import initialize_databases
-from db.potpourri_seed import seed_potpourri_history  # one-time, see that file
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +50,6 @@ def main():
 
     # Run database setup before starting the bot
     initialize_databases()
-    seed_potpourri_history()  # one-time, see db/potpourri_seed.py
     try:
         wait_for_network()
     except KeyboardInterrupt:
