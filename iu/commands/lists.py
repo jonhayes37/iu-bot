@@ -1,12 +1,17 @@
-"""Business logic for list event admin commands."""
+"""Commands for list events: the admin's, and members looking back at their own picks."""
 
 import io
 import logging
 import re
 import discord
-from db.lists import create_new_event, close_event, get_all_submissions, get_event_details, set_event_message_id
+from db.lists import (
+    create_new_event, close_event, get_all_submissions, get_event_details, get_user_lists, set_event_message_id
+)
 from ui.lists import SubmitListButton
+from ui.results import MAX_EMBED_LENGTH
+from utils.discord_files import text_file
 from utils.validation import admin_only
+from utils.waylt import edition, is_waylt
 
 logger = logging.getLogger('iu-bot')
 
@@ -50,6 +55,8 @@ async def create_list_event(
 
     # Post it to the channel with a minimal anchor text
     msg_content = f"**{event_name}**\nClick below to submit your list!"
+    if is_waylt(event_name):
+        msg_content += "\nUse `/my-listening-to-picks` to see what you've picked in past videos."
     announcement_msg = await interaction.channel.send(content=msg_content, view=view)
     set_event_message_id(event_id, f"{interaction.channel.id}:{announcement_msg.id}")
 
@@ -214,3 +221,37 @@ def _process_export_data(event_name: str, submissions: list[dict]) -> tuple[str,
                         editor_buffer.write(f"{pick_text}\n-> {url}{timestamp_suffix}\n\n")
 
     return stats_buffer.getvalue(), editor_buffer.getvalue()
+
+
+def _newest_that_fit(editions: list[str]) -> str:
+    """As many whole editions as an embed can hold, from the first."""
+    shown = editions[0][:MAX_EMBED_LENGTH]
+    for text in editions[1:]:
+        if len(shown) + len(text) + 2 > MAX_EMBED_LENGTH:
+            break
+        shown += f"\n\n{text}"
+    return shown
+
+
+@discord.app_commands.command(name='my-listening-to-picks',
+                              description="See everything you've previously picked for What Are You Listening To?")
+async def my_listening_to_picks(interaction: discord.Interaction):
+    """Shows the member (only them) their own lists, newest first. All of them are attached once they don't fit."""
+    await interaction.response.defer(ephemeral=True)
+
+    picks = [(edition(name), text) for name, text in get_user_lists(interaction.user.id) if is_waylt(name)]
+    if not picks:
+        await interaction.followup.send("You haven't sent any picks for What Are You Listening To? yet.",
+                                        ephemeral=True)
+        return
+
+    editions = [f"**{name}**\n{discord.utils.escape_markdown(text)}" for name, text in picks]
+    embed = discord.Embed(title="Your What Are You Listening To? picks", description=_newest_that_fit(editions),
+                          color=discord.Color.gold())
+    if embed.description == "\n\n".join(editions):
+        await interaction.followup.send(embed=embed, ephemeral=True)
+        return
+    embed.set_footer(text="Your older picks are in the file.")
+    everything = "\n\n".join(f"{name}\n{text}" for name, text in picks)
+    await interaction.followup.send(
+        embed=embed, file=text_file(everything, "my_listening_to_picks.txt"), ephemeral=True)

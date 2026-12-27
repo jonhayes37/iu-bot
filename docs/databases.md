@@ -99,6 +99,13 @@ one go, so they have a few differences from later years:
 - Three people called Chaewon and two called Nana have been nominated, so their names include their group:
   `Chaewon (April)`.
 
+### The "What Are You Listening To?" history
+
+A list event counts as a WAYLT when its name has "listening to" in it, which is how `/my-listening-to-picks` finds
+them. The 12 editions from April 2023 to January 2026 were kept in a spreadsheet and imported in one go, so
+they have no links or announcement, and their dates are just the 1st of the edition's month. The three from
+April to October 2026 have the spreadsheet's wording in `cleaned_text`; `raw_text` is what the member typed.
+
 Discord user IDs are stored as numbers. In Discord, right-click a member with Developer Mode on and
 choose Copy User ID to look one up.
 

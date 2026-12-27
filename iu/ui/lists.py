@@ -8,6 +8,7 @@ from ui.base import SafeModal, report_interaction_error, reports_errors
 from ui.fix_list import FixListView
 from utils.discord_files import text_file
 from utils.validation import sanitize_list
+from utils.waylt import is_waylt
 
 # Discord refuses to open a form whose placeholder is longer than this
 MAX_PLACEHOLDER_LENGTH = 100
@@ -56,10 +57,9 @@ class DynamicListModal(SafeModal):
 
         target_count = self.expected_count
         needs_burn = False
-        is_waylt_event = "listening to" in self.event_name.lower()
 
         # If it's a valid WAYLT event, expects a fixed number, and they submitted exactly one extra
-        if is_waylt_event and self.expected_count > 0 and len(lines) == self.expected_count + 1:
+        if is_waylt(self.event_name) and self.expected_count > 0 and len(lines) == self.expected_count + 1:
             # Did they already have the extra slot unlocked from a previous submission?
             if len(previous_lines) == self.expected_count + 1:
                 target_count = self.expected_count + 1

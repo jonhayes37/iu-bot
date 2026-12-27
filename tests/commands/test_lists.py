@@ -8,12 +8,13 @@ import pytest
 
 from commands.lists import (
     MAX_EVENT_NAME_LENGTH, MAX_PLACEHOLDER_LENGTH, _process_export_data, close_list_event, create_list_event,
-    export_lists
+    export_lists, my_listening_to_picks
 )
 from config import Database
 from db.lists import close_event, create_new_event, get_event_details, save_submission, set_event_message_id
 from ui.lists import SubmitListButton
 
+MONTHS = {1: "January", 4: "April", 7: "July", 10: "October"}
 NOT_FOUND = discord.NotFound(mock.Mock(status=404, reason="Not Found"), "Unknown")
 
 
@@ -64,6 +65,12 @@ class TestCreateListEvent:
         assert (details["event_name"], details["expected_count"], details["placeholder_text"]) == \
             ("Mid-year List", 10, "1. A // b")
         assert details["message_id"].startswith(f"{admin.channel.id}:")
+
+    async def test_a_waylt_announcement_mentions_the_command_for_past_picks(self, admin):
+        await create_list_event.callback(admin, "waylt_2027_01", "What Are You Listening To? - January 2027", 5)
+
+        [post] = admin.channel.sent
+        assert post.content.endswith("Use `/my-listening-to-picks` to see what you've picked in past videos.")
 
     async def test_the_admins_own_confirmation_is_removed_so_only_the_post_remains(self, admin):
         await create_list_event.callback(admin, "mid_2026", "Mid-year List")
@@ -264,3 +271,64 @@ class TestProcessExportData:
 
     def test_a_link_with_no_matching_line_is_labelled_by_position(self):
         assert "Pick #2\n-> https://youtu.be/bbbbbbbbbbb" in self._sheet("1. A // a", ",https://youtu.be/bbbbbbbbbbb")
+
+
+class TestMyListeningToPicks:
+    """/my-listening-to-picks shows members their own picks from every edition."""
+
+    @pytest.fixture(name="add_edition")
+    def _add_edition(self, execute):
+        def add(month, user_id, text, year=2026):
+            event_id = f"waylt_{year}_{month:02}"
+            create_new_event(event_id, f"What Are You Listening To? - {MONTHS[month]} {year}", 5, "")
+            execute(Database.LISTS, "UPDATE list_events SET created_at = ? WHERE event_id = ?",
+                    f"{year}-{month:02}-01 00:00:00", event_id)
+            save_submission(event_id, user_id, "Jo", "raw", text, "")
+        return add
+
+    async def test_shows_only_the_members_own_picks_newest_first(self, interaction, add_edition):
+        me = interaction.user.id
+        add_edition(4, me, "1. IZ*ONE // Panorama")
+        add_edition(10, me, "1. IVE // I Am")
+        add_edition(7, me + 1, "1. aespa // Lemonade")
+
+        await my_listening_to_picks.callback(interaction)
+
+        [reply] = interaction.sent
+        assert reply.ephemeral
+        assert reply.embed.description == ("**October 2026**\n1. IVE // I Am\n\n"
+                                           "**April 2026**\n1. IZ\\*ONE // Panorama")
+        assert "file" not in reply.kwargs
+
+    async def test_other_list_events_are_left_out(self, interaction):
+        create_new_event("mid_2026", "Mid-year List", 1, "")
+        save_submission("mid_2026", interaction.user.id, "Jo", "raw", "1. A // a", "")
+
+        await my_listening_to_picks.callback(interaction)
+
+        [reply] = interaction.sent
+        assert reply.content == "You haven't sent any picks for What Are You Listening To? yet."
+        assert reply.ephemeral
+
+    async def test_the_oldest_picks_go_in_a_file_when_they_dont_all_fit(self, interaction, add_edition):
+        for month in (1, 4, 7):
+            add_edition(month, interaction.user.id, MONTHS[month][0] * 1800)
+
+        await my_listening_to_picks.callback(interaction)
+
+        [reply] = interaction.sent
+        assert reply.ephemeral
+        assert "July 2026" in reply.embed.description and "April 2026" in reply.embed.description
+        assert "January 2026" not in reply.embed.description
+        assert reply.embed.footer.text == "Your older picks are in the file."
+        text = reply.kwargs["file"].fp.read().decode("utf-8")
+        assert text.startswith("July 2026\nJJJ") and "January 2026\nJJJ" in text
+
+    async def test_one_huge_list_is_cut_to_what_discord_allows(self, interaction, add_edition):
+        add_edition(1, interaction.user.id, "x" * 5000)
+
+        await my_listening_to_picks.callback(interaction)
+
+        [reply] = interaction.sent
+        assert len(reply.embed.description) == 4096
+        assert "x" * 5000 in reply.kwargs["file"].fp.read().decode("utf-8")

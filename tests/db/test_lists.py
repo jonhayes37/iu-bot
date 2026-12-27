@@ -6,8 +6,8 @@ import pytest
 
 from config import Database
 from db.lists import (
-    SaveOutcome, close_event, create_new_event, get_all_submissions, get_event_details, get_user_submission,
-    save_submission, set_event_message_id
+    SaveOutcome, close_event, create_new_event, get_all_submissions, get_event_details, get_user_lists,
+    get_user_submission, save_submission, set_event_message_id
 )
 
 
@@ -118,6 +118,18 @@ class TestSaveSubmission:
 
     def test_no_submissions_is_an_empty_list(self):
         assert get_all_submissions("mid_2026") == []
+
+    def test_a_members_lists_come_newest_event_first(self, execute):
+        for event_id, created in (("b", "2026-04-01"), ("a", "2026-10-01"), ("c", "2023-04-01")):
+            _event(event_id, f"Event {event_id}")
+            execute(Database.LISTS, "UPDATE list_events SET created_at = ? WHERE event_id = ?", created, event_id)
+            save_submission(event_id, 1, "Jo", "raw", f"1. {event_id}", "")
+        save_submission("a", 2, "Sam", "raw", "1. Sam's", "")
+
+        assert get_user_lists(1) == [("Event a", "1. a"), ("Event b", "1. b"), ("Event c", "1. c")]
+
+    def test_a_member_without_lists(self):
+        assert get_user_lists(1) == []
 
     def test_deleting_an_event_deletes_its_submissions(self, execute, query):
         save_submission("mid_2026", 1, "jo", "a", "a", "")

@@ -75,6 +75,15 @@ def set_event_message_id(event_id: str, message_id: str) -> bool:
         cursor.execute("UPDATE list_events SET message_id = ? WHERE event_id = ?", (message_id, event_id))
         return cursor.rowcount > 0
 
+def get_user_lists(user_id: int) -> list[tuple[str, str]]:
+    """Every list a user has submitted, as (event name, cleaned list), the newest event first."""
+    with db_connection(Database.LISTS) as conn:
+        return conn.execute("""
+            SELECT e.event_name, s.cleaned_text
+            FROM list_submissions AS s JOIN list_events AS e ON e.event_id = s.event_id
+            WHERE s.user_id = ? ORDER BY e.created_at DESC, e.rowid DESC
+        """, (user_id,)).fetchall()
+
 def get_user_submission(event_id: str, user_id: int) -> str | None:
     """Fetches a user's previous raw submission text if it exists."""
     with db_connection(Database.LISTS) as conn:

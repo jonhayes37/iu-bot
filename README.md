@@ -174,9 +174,12 @@ announcement again any time before the event closes to edit your list.
 
 For "What Are You Listening To" events, you can add one bonus entry by owning the **What Are You
 Listening To Bonus Pick** perk (`WAYLT`) from the Merch Booth, which is used up when you submit the extra pick.
+`/my-listening-to-picks` shows what you picked in every edition since April 2023, and IU mentions it on each new
+WAYLT announcement.
 
 | Command | Who | Description |
 | --- | --- | --- |
+| `/my-listening-to-picks` | Everyone | Shows you (privately) all your "What Are You Listening To" picks, newest first. If they don't all fit in the message, the full list is attached as a file |
 | `/create-list-event event_id event_name [expected_count] [placeholder]` | Admin | Posts the announcement with a **Submit Your List** button in the current channel. The event ID can use letters, numbers, `-` and `_`; the name and the placeholder are up to 100 characters (Discord's limit for the form's placeholder). Leave `expected_count` out (or 0) to accept lists of any length |
 | `/close-list-event event_id` | Admin | Closes the event and disables its button |
 | `/export-lists event_id` | Admin | Uploads two text files: the cleaned lists, and a reference sheet of every entry's link with its start time |
