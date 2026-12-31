@@ -26,7 +26,16 @@ You do this on your own computer, not on the NAS.
    Google documents it, refresh tokens issued to an app that is still in *Testing* stop working
    after **7 days**, and the bot's YouTube features die a week after every sign-in. A published app
    for your own use will show an "unverified app" warning when you sign in. That is expected;
-   continue past it.
+   continue past it. Publishing asks for a homepage and a privacy policy link on the **Branding**
+   page, on a domain listed under **Authorized domains**; the production app uses
+   <https://jonhayes37.github.io/> and its `privacy.html`. Once it is in production, Google shows a
+   "requires verification" banner, which you can ignore: verification is only needed for other users.
+
+> **The same project signs in the off-site backup.** The production project also holds the OAuth
+> client that rclone uses to upload the database backups to Google Drive
+> ([databases.md](databases.md#the-off-site-copy-google-drive)), with the `drive.file` scope
+> under **Data Access**. Keep the app in production, and don't delete either OAuth client: the bot's
+> `token.json` belongs to one, and the Drive backups can only be read through the other.
 
 ### 3. Create the OAuth client
 

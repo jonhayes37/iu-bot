@@ -7,8 +7,8 @@ Unraid are in the [playbook](playbook.md).
 
 ## What is stored where
 
-All files live in the container's `/app/data` folder, which is mapped to a folder on the NAS (for
-example `/mnt/user/appdata/iu-bot`).
+All files live in the container's `/app/data` folder, which is mapped to a folder on the NAS
+(`/mnt/user/appdata/iubot/data`).
 
 | File | Holds | Main tables |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ that were copied in by hand, may still belong to `root`, and the bot can't write
 the Unraid terminal (adjust the path to your data folder):
 
 ```bash
-cd /mnt/user/appdata/iu-bot
+cd /mnt/user/appdata/iubot/data
 ls -l                                   # look at the owner and permissions
 chown -R nobody:users .                 # the account Unraid's SMB shares use
 chmod -R u+rwX,g+rwX,o+rX .             # owner and group read/write, others read
@@ -150,13 +150,14 @@ all-or-nothing, but a backup only keeps them consistent if the files are copied 
 So for a backup you can rely on, stop the container, copy the folder, and start it again:
 
 ```bash
-docker stop iu-bot
-cp -a /mnt/user/appdata/iu-bot /mnt/user/backups/iu-bot-$(date +%F)
-docker start iu-bot
+docker stop IUBot
+cp -a /mnt/user/appdata/iubot/data /mnt/user/backups/iubot-$(date +%F)
+docker start IUBot
 ```
 
-Use your container's name and your own backup location. The Listen Game reveal resumes by itself
-after a restart, so this is safe, but it is kinder not to do it in the middle of one.
+`IUBot` is the container's name and `/mnt/user/appdata/iubot/data` the folder mapped to `/app/data`.
+The Listen Game reveal resumes by itself after a restart, so this is safe, but it is kinder not to
+do it in the middle of one.
 
 ### Copy while the bot is running
 
@@ -165,7 +166,7 @@ snapshot, but the files are taken a moment apart. The snapshots go into a dated 
 data folder:
 
 ```bash
-docker exec -i iu-bot python - <<'EOF'
+docker exec -i IUBot python - <<'EOF'
 import datetime, pathlib, sqlite3
 
 data = pathlib.Path("/app/data")
@@ -185,47 +186,317 @@ EOF
 Delete old ones so they don't pile up (this removes backup folders older than 14 days):
 
 ```bash
-find /mnt/user/appdata/iu-bot/backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
+find /mnt/user/appdata/iubot/data/backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
 ```
 
 ### The scheduled backup (Unraid)
 
-The production backup is the **Appdata Backup** plugin (Settings -> Appdata Backup), not the
-commands above, which are for one-off copies and for checking. Its settings:
+The production backup is the **Appdata Backup** plugin (**Settings → User Utilities → Backup /
+Restore Data**), not the commands above, which are for one-off copies and for checking. Its settings:
 
 | Setting | Value | Why |
 | --- | --- | --- |
 | Backup type | Stop, backup, start for each container | The container is stopped while its folder is copied, so all thirteen databases are captured at the same moment (the consistent copy described above). |
 | Schedule | Daily at 04:00 | The quietest time of day; the bot is offline for only a moment. The Listen Game resumes anything interrupted after a restart. |
+| Appdata sources | `/mnt/user/appdata`, `/mnt/cache/appdata` | Only a container's folders under these are backed up. |
 | Destination | `/mnt/user/backups/` | The `backups` share is set to **Array** only, so backups are on parity-protected disks, not on the cache SSD that holds the live data. |
-| Retention | Delete after 7 days, keep at least 3 | Bounds the space used. |
-| Notifications | Errors only | Silence means success, or that it never ran. See the check below. |
+| Compression | Yes, normal | Each archive is a `.tar.gz`. |
+| Retention | Delete after 14 days, keep at least 3 | Two weeks of quick restores and flash drive backups, in about 18 GB (each night is about 1.3 GB, mostly the flash drive backup and Jellyfin). The [off-site copy](#the-off-site-copy-google-drive) keeps 90 days. |
+| Notifications | Errors only | Errors are Unraid alerts, which reach Discord (see the off-site copy's alerts below). |
 
-The container is not on the plugin's exclude list. If you add a second data folder or move the
-container's data mapping, make sure it is still under an appdata source the plugin covers.
+Each run makes a folder `/mnt/user/backups/ab_YYYYMMDD_HHMMSS`, with `-failed` on the end if anything
+went wrong. It holds one archive per container (the bot's is `IUBot.tar.gz`), the run's `backup.log`,
+and the containers' Unraid templates. The archive stores full paths, such as
+`/mnt/user/appdata/iubot/data/merch.db`.
 
-**Check it works** (worth doing now and then, and after changing the plugin's settings):
+In the plugin's **Per-container settings**, IUBot has **Skip?** set to **No**, no exclusions, and one
+volume, `/mnt/user/appdata/iubot/data`, with the folder icon (inside an appdata source). If you add a
+second data folder or move the container's data mapping, keep it under an appdata source, or it is
+left out.
 
-1. Look in `/mnt/user/backups/` for a recent dated backup that contains the iu-bot data.
-2. Extract the archive somewhere temporary and check every database:
+**Check it works** (now and then, and after changing the plugin's settings). In the Unraid terminal:
+
+```bash
+SET=$(ls -d /mnt/user/backups/ab_* | grep -v failed | tail -1); echo "$SET"
+grep -i iubot "$SET/backup.log"
+T=$(mktemp -d)
+tar -xzf "$SET/IUBot.tar.gz" -C "$T"
+find "$T" -name '*.db' | while read -r f; do echo "$(basename "$f"): $(sqlite3 "$f" 'PRAGMA integrity_check;')"; done
+rm -r "$T"
+```
+
+The newest folder should be from today or yesterday. The log should show IUBot stopped, backed up,
+verified and started, and every database should print `ok`. Copies kept in subfolders of the data
+folder are listed too.
+
+### The off-site copy (Google Drive)
+
+The NAS backups are lost with the NAS (fire, theft, a power surge) and keep only 14 days. So every
+morning a script on the NAS uploads the newest nightly backup of **every container**, encrypted, to
+Google Drive, where 90 days of copies are kept. The bot's archive is under 1.5 MB a day.
+
+The home connection uploads only 1-3 MB/s, so the backups are kept small at the source: in the
+plugin's per-container settings, Jellyfin excludes the folders it can rebuild (`data/trickplay`,
+`metadata`, `log` and `jellyfin/cache`, 38 GB together), which leaves its database, subtitles and
+settings, a few hundred MB. The plugin's flash drive backup (about 1 GB) stays on the NAS only.
+Any archive over 1,000 MB (`MAX_MB`) isn't uploaded and raises an alert, so a container that grows is
+noticed rather than slowing every night: exclude what it can rebuild, add it to `LEAVE_OUT` (kept on
+the NAS only), or raise `MAX_MB`.
+
+| Part | Setting |
+| --- | --- |
+| rclone | The **rclone** plugin by Waseh (from **Apps**; it is a plugin, not one of the Docker containers). Its settings are in the file that `rclone config file` names, on the flash drive. |
+| `gdrive` remote | Google Drive, signed in through its own OAuth client (type Desktop app) in the same Google Cloud project as the YouTube sign-in ([youtube.md](youtube.md)). Scope `drive.file`: rclone sees only the files it uploaded itself, and nothing else in the Drive. |
+| `nas-offsite` remote | Type `crypt` over `gdrive:nas-backups`: standard file name encryption, folder names encrypted, a generated password and salt. |
+| Script | **Settings → User Scripts → `nas-offsite-backup`**, custom schedule `0 6 * * *` (06:00, after the 04:00 backup). |
+| Retention | 90 days in Drive (`--min-age 90d` near the end of the script). Deleted copies go to Drive's trash, which Google empties after 30 days. |
+| Alerts | A failure raises an Unraid alert. In **Settings → Notification Settings**, **Agents** is ticked for **Alerts** and the Discord agent is enabled, so alerts reach Discord. |
+
+Inside `nas-offsite:` there is one folder per container, plus `_unraid` for the rest of each run:
+
+```text
+IUBot/IUBot-20261231_040002.tar.gz
+duckdns/duckdns-20261231_040002.tar.gz
+...
+_unraid/20261231_040002/backup.log      (the run's log, the containers' Unraid templates
+_unraid/20261231_040002/my-IUBot.xml     and the plugin's settings)
+```
+
+A container the plugin skips (**Skip?** set to **Yes** in its per-container settings) has no archive,
+so it isn't uploaded either.
+
+**Kept outside the NAS**, in the admin's password manager: the crypt password and salt, and the
+`gdrive` client's ID and secret. Without them the Drive copy can't be read once the NAS is gone.
+
+Two things in Google Cloud keep this working:
+
+- **The app stays In production** (**Google Auth Platform → Audience**). In *Testing*, Google ends
+  sign-ins after 7 days and the upload fails with `invalid_grant`. Publishing needs a homepage and a
+  privacy policy on an authorized domain; they are at <https://jonhayes37.github.io/> (the
+  `jonhayes37.github.io` repo). The "requires verification" banner can be ignored: the app is used
+  only by its owner.
+- **Don't delete the `gdrive` OAuth client.** With `drive.file`, files uploaded through one client are
+  invisible to any other, so a new client can't see the old backups (see the last restore case below).
+
+The script, to re-create it if the flash drive is lost:
+
+```bash
+#!/bin/bash
+# Uploads the newest Appdata Backup run to Google Drive, encrypted: each container's archive to
+# <container>/<container>-<stamp>.tar.gz, and everything else in the run to _unraid/<stamp>/.
+set -euo pipefail
+exec 2>&1   # rclone writes to stderr: show it in the log too
+export RCLONE_VERBOSE=1 RCLONE_STATS=1m RCLONE_STATS_ONE_LINE=true   # progress in the log
+LEAVE_OUT=""           # containers kept on the NAS only, separated by spaces
+MAX_MB=1000            # anything else bigger than this isn't uploaded, and raises an alert
+fail() {
+  /usr/local/emhttp/webGui/scripts/notify -i alert -e "NAS off-site backup" \
+    -s "NAS off-site backup failed" -d "$1"
+  exit 1
+}
+trap 'fail "Error on line $LINENO"' ERR
+
+SET=$(ls -d /mnt/user/backups/ab_* | grep -v failed | tail -1)
+STAMP=$(basename "$SET"); STAMP=${STAMP#ab_}
+echo "Newest backup: $SET"
+if [[ "${STAMP:0:8}" < "$(date -d '2 days ago' +%Y%m%d)" ]]; then
+  fail "The newest backup is from $STAMP"
+fi
+
+archives=0
+too_big=""
+for f in "$SET"/*; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f")
+  container=""
+  case "$name" in
+    *-flash-backup-*.zip)
+      echo "Left out (flash drive backup): $name"
+      continue ;;
+    extra_files.tar*) dest="_unraid/$STAMP/$name" ;;
+    *.tar | *.tar.gz | *.tar.zst)
+      container=${name%%.tar*}
+      if [[ " $LEAVE_OUT " == *" $container "* ]]; then
+        echo "Left out (on the LEAVE_OUT list): $name"
+        continue
+      fi
+      dest="$container/$container-$STAMP${name#"$container"}" ;;
+    *) dest="_unraid/$STAMP/$name" ;;
+  esac
+  mb=$(( $(stat -c %s "$f") / 1048576 ))
+  if [ "$mb" -gt "$MAX_MB" ]; then
+    echo "NOT UPLOADED (over $MAX_MB MB): $name, $mb MB"
+    too_big="$too_big $name ($mb MB)"
+    continue
+  fi
+  echo "Uploading $name"
+  rclone copyto "$f" "nas-offsite:$dest"
+  if [ -n "$container" ]; then
+    archives=$((archives + 1))
+  fi
+done
+if [ "$archives" -eq 0 ]; then
+  fail "No container archives were uploaded from $SET"
+fi
+
+rclone delete nas-offsite: --min-age 90d
+rclone rmdirs nas-offsite: --leave-root
+if [ -n "$too_big" ]; then
+  fail "Not uploaded, over $MAX_MB MB:$too_big. Add the container to LEAVE_OUT or raise MAX_MB."
+fi
+echo "Done: $archives container archives uploaded"
+```
+
+It alerts when the newest NAS backup is more than 2 days old (so a nightly backup that stopped is
+caught too), when no container archive was uploaded, or when a file over `MAX_MB` wasn't uploaded.
+What `LEAVE_OUT` and the flash backup leave out is not an error. It deletes old copies only after every
+upload has succeeded, and running it twice on the same day uploads nothing new.
+
+**Check it works:**
+
+1. In **User Scripts**, click **Run in Background** on the `nas-offsite-backup` row, then **Show
+   Log** to follow it: one line per file (`Uploading ...` or `Left out ...`), rclone's own line when
+   each upload finishes, and a progress line every minute during a long upload. It ends with
+   `Done: N container archives uploaded`. Google Drive only shows a file once its upload
+   has finished. (**Run Script** works too, but closing its window stops the script.) When it
+   finishes, the log should show no errors.
+2. In the Unraid terminal, list the folders, then one container's copies, by their real names:
 
    ```bash
-   for f in extracted/*.db; do echo "$f"; sqlite3 "$f" "PRAGMA integrity_check;"; done
+   rclone lsd nas-offsite:
+   rclone ls nas-offsite:IUBot
+   ```
+
+   There should be a folder for every container that isn't skipped or in `LEAVE_OUT`, plus `_unraid`,
+   and one
+   `IUBot-<date>_<time>.tar.gz` per day.
+3. Now and then, check that the newest archive of every container downloads, decrypts and opens:
+
+   ```bash
+   for d in $(rclone lsf nas-offsite: --dirs-only | grep -v '^_unraid/'); do
+     f=$(rclone lsf "nas-offsite:$d" --files-only | sort | tail -1)
+     rclone cat "nas-offsite:$d$f" | tar -tzf - >/dev/null && echo "ok      $d$f" || echo "BROKEN  $d$f"
+   done
+   ```
+
+   Every line should start with `ok`.
+
+In the Google Drive website, the `nas-backups` folder shows the same folders and files with scrambled
+names. That is the encryption. Don't move, rename or delete anything there: rclone loses track of
+files it didn't put there itself, and a renamed file can't be decrypted.
+
+**When a "backup failed" alert arrives**, click **Show Log** on the script's row in User Scripts to see
+which command failed and why. Then:
+
+```bash
+rclone lsd gdrive: -v
+```
+
+If it says `invalid_grant` or `Token has been expired or revoked`, the Google sign-in has ended. Check
+that the app is still **In production**, then sign in again:
+
+1. Run `rclone config reconnect gdrive:` and answer `n` to the web browser question.
+2. Run the `rclone authorize "drive" ...` command it shows on a computer with a browser and rclone
+   (`brew install rclone` on a Mac), and sign in with the Google account.
+3. Paste the token it prints back into the NAS terminal.
+4. Click **Run Script** in User Scripts.
+
+The days missed don't need filling in: the NAS still holds them for 14 days.
+
+### Restore
+
+Restore all the databases from the same backup, never a mix: some changes span two files, and only
+files from one backup match each other.
+
+**From a NAS backup.** In the Unraid terminal, pick the backup folder (`ls -d /mnt/user/backups/ab_*`),
+then:
+
+1. Stop the bot:
+
+   ```bash
+   docker stop IUBot
+   ```
+
+2. Extract the archive and check every database:
+
+   ```bash
+   SET=/mnt/user/backups/ab_20261231_040002      # the backup to restore from
+   T=$(mktemp -d)
+   tar -xzf "$SET/IUBot.tar.gz" -C "$T"
+   R="$T/mnt/user/appdata/iubot/data"; ls -l "$R"
+   for f in "$R"/*.db; do echo "$(basename "$f"): $(sqlite3 "$f" 'PRAGMA integrity_check;')"; done
    ```
 
    Each should print `ok`.
 
-**What it does not cover:** it doesn't protect against the whole NAS being lost (fire, theft, a
-power surge). Copy the newest backup off the NAS from time to time. It also keeps only about a
-week, so a problem noticed later than that can't be undone from this backup.
+3. Move the current files aside, so nothing is lost, and copy the backup in:
 
-### Restore
+   ```bash
+   D=/mnt/user/appdata/iubot/data
+   mkdir -p "$D/replaced-$(date +%F)"
+   mv "$D"/*.db "$D"/*.db-journal "$D/replaced-$(date +%F)/" 2>/dev/null
+   cp "$R"/*.db "$R"/token.json "$D/"
+   chown 99:100 "$D"/*.db "$D"/token.json
+   rm -r "$T"
+   ```
 
-1. Stop the container.
-2. Copy the backed-up `.db` files (and `token.json`) back into the data folder, replacing the
-   current ones. Restore all the databases from the same backup.
-3. Fix the file permissions if you use Windows tools, then start the container.
-4. Check the logs for the usual healthy start.
+   Moving the `-journal` files matters: SQLite would apply an old journal to the restored database and
+   damage it.
+
+4. Start the bot and check the logs for the usual healthy start
+   ([playbook](playbook.md#17-verify-the-deploy)):
+
+   ```bash
+   docker start IUBot
+   ```
+
+Once the bot has run fine for a while, delete the `replaced-<date>` folder.
+
+**From the Google Drive copy, with the NAS running.** Download the copy, then carry on from step 1
+above with `R` pointing at it:
+
+```bash
+rclone ls nas-offsite:IUBot                  # pick a copy
+T=$(mktemp -d)
+rclone copy nas-offsite:IUBot/IUBot-20261231_040002.tar.gz "$T"
+tar -xzf "$T"/IUBot-*.tar.gz -C "$T"
+R="$T/mnt/user/appdata/iubot/data"; ls -l "$R"
+```
+
+**From the Google Drive copy, without the NAS.** On any computer (on a Mac, `brew install rclone`;
+`sqlite3` is built in):
+
+1. Run `rclone config` and create the `gdrive` remote again: storage `drive`, the **same client ID
+   and secret** from the password manager, scope `drive.file`. Answer `y` to the web browser question
+   and sign in with the Google account.
+2. Create the `nas-offsite` remote again: storage `crypt`, remote `gdrive:nas-backups`, press
+   Enter for the file name and folder name encryption (the defaults), then `y` to type in the
+   **password** and `y` to type in the **salt**, both from the password manager.
+3. Download, extract and check, as on the NAS:
+
+   ```bash
+   rclone lsd nas-offsite:
+   rclone ls nas-offsite:IUBot
+   mkdir restore && rclone copy nas-offsite:IUBot/IUBot-20261231_040002.tar.gz restore/
+   tar -xzf restore/IUBot-*.tar.gz -C restore
+   for f in restore/mnt/user/appdata/iubot/data/*.db; do echo "$(basename "$f"): $(sqlite3 "$f" 'PRAGMA integrity_check;')"; done
+   ```
+
+4. Set the bot up on the new machine ([playbook](playbook.md#2-unraid)) and put the `.db` files and
+   `token.json` from `restore/mnt/user/appdata/iubot/data/` in its data folder before its first
+   start. The container's old Unraid template (with its settings) is
+   `nas-offsite:_unraid/<stamp>/my-IUBot.xml`.
+
+If `rclone lsd nas-offsite:` shows nothing, check the client ID: a different client can't see the
+files. If the old client is gone, download the `nas-backups` folder from the Google Drive website,
+unzip it, and in step 2 use that folder's path as the `remote` instead of `gdrive:nas-backups`.
+rclone then decrypts the downloaded files the same way.
+
+**Other containers** are restored the same way: stop the container, download
+`nas-offsite:<container>/<container>-<stamp>.tar.gz`, extract it into a temporary folder, move the
+container's current folder aside, copy the extracted one (under `mnt/user/appdata/...`) back to the
+same place, and start the container. Each container's Unraid template is in
+`nas-offsite:_unraid/<stamp>/`. The flash drive backup is only on the NAS.
 
 ## Adding a new database
 

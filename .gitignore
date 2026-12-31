@@ -11,6 +11,7 @@ __pycache__/*
 
 credentials.json
 token.json
+token.json.old
 
 iu/scripts/client_secret.json
 

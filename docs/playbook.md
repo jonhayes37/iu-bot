@@ -404,6 +404,8 @@ Everything about the database files is in [Databases](databases.md):
 
 - [Looking inside them](databases.md#look-inside-the-databases), from Windows or the container.
 - [Fixing their file permissions](databases.md#fix-the-file-permissions) so Windows can open them.
-- [Backing up and restoring](databases.md#back-up-and-restore).
+- [Backing up and restoring](databases.md#back-up-and-restore): the nightly backup on the NAS,
+  [the encrypted copy in Google Drive](databases.md#the-off-site-copy-google-drive) and what to do
+  when its alert arrives, and [restoring](databases.md#restore) from either, even with the NAS gone.
 - [Adding a new database](databases.md#adding-a-new-database) and
   [changing an existing one](databases.md#changing-an-existing-database).
