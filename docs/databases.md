@@ -247,7 +247,7 @@ the NAS only), or raise `MAX_MB`.
 | --- | --- |
 | rclone | The **rclone** plugin by Waseh (from **Apps**; it is a plugin, not one of the Docker containers). Its settings are in the file that `rclone config file` names, on the flash drive. |
 | `gdrive` remote | Google Drive, signed in through its own OAuth client (type Desktop app) in the same Google Cloud project as the YouTube sign-in ([youtube.md](youtube.md)). Scope `drive.file`: rclone sees only the files it uploaded itself, and nothing else in the Drive. |
-| `nas-offsite` remote | Type `crypt` over `gdrive:nas-backups`: standard file name encryption, folder names encrypted, a generated password and salt. |
+| `nas-offsite` remote | Type `crypt` over `gdrive:nas-backups`: file and folder names left readable (`filename_encryption = off`, `directory_name_encryption = false`), contents encrypted with a generated password and salt. |
 | Script | **Settings → User Scripts → `nas-offsite-backup`**, custom schedule `0 6 * * *` (06:00, after the 04:00 backup). |
 | Retention | 90 days in Drive (`--min-age 90d` near the end of the script). Deleted copies go to Drive's trash, which Google empties after 30 days. |
 | Alerts | A failure raises an Unraid alert. In **Settings → Notification Settings**, **Agents** is ticked for **Alerts** and the Discord agent is enabled, so alerts reach Discord. |
@@ -329,7 +329,7 @@ for f in "$SET"/*; do
     too_big="$too_big $name ($mb MB)"
     continue
   fi
-  echo "Uploading $name"
+  echo "Sending $name (skipped if Drive already has it)"
   rclone copyto "$f" "nas-offsite:$dest"
   if [ -n "$container" ]; then
     archives=$((archives + 1))
@@ -344,7 +344,7 @@ rclone rmdirs nas-offsite: --leave-root
 if [ -n "$too_big" ]; then
   fail "Not uploaded, over $MAX_MB MB:$too_big. Add the container to LEAVE_OUT or raise MAX_MB."
 fi
-echo "Done: $archives container archives uploaded"
+echo "Done: $archives container archives are in Drive"
 ```
 
 It alerts when the newest NAS backup is more than 2 days old (so a nightly backup that stopped is
@@ -355,9 +355,10 @@ upload has succeeded, and running it twice on the same day uploads nothing new.
 **Check it works:**
 
 1. In **User Scripts**, click **Run in Background** on the `nas-offsite-backup` row, then **Show
-   Log** to follow it: one line per file (`Uploading ...` or `Left out ...`), rclone's own line when
-   each upload finishes, and a progress line every minute during a long upload. It ends with
-   `Done: N container archives uploaded`. Google Drive only shows a file once its upload
+   Log** to follow it: one line per file (`Sending ...` or `Left out ...`), rclone's `Copied (new)` line
+   for each file it actually uploads (a file Drive already has is skipped, shown as `0 B / 0 B`), and
+   a progress line every minute during a long upload. It ends with
+   `Done: N container archives are in Drive`. Google Drive only shows a file once its upload
    has finished. (**Run Script** works too, but closing its window stops the script.) When it
    finishes, the log should show no errors.
 2. In the Unraid terminal, list the folders, then one container's copies, by their real names:
@@ -381,9 +382,10 @@ upload has succeeded, and running it twice on the same day uploads nothing new.
 
    Every line should start with `ok`.
 
-In the Google Drive website, the `nas-backups` folder shows the same folders and files with scrambled
-names. That is the encryption. Don't move, rename or delete anything there: rclone loses track of
-files it didn't put there itself, and a renamed file can't be decrypted.
+In the Google Drive website, the `nas-backups` folder shows the same folders and files by name, with
+`.bin` added to each file: the names are readable, but the contents are encrypted, so a file downloaded
+from the website can only be opened through rclone. Don't move, rename or delete anything there; leave
+that to the script.
 
 **When a "backup failed" alert arrives**, click **Show Log** on the script's row in User Scripts to see
 which command failed and why. Then:
@@ -469,8 +471,8 @@ R="$T/mnt/user/appdata/iubot/data"; ls -l "$R"
 1. Run `rclone config` and create the `gdrive` remote again: storage `drive`, the **same client ID
    and secret** from the password manager, scope `drive.file`. Answer `y` to the web browser question
    and sign in with the Google account.
-2. Create the `nas-offsite` remote again: storage `crypt`, remote `gdrive:nas-backups`, press
-   Enter for the file name and folder name encryption (the defaults), then `y` to type in the
+2. Create the `nas-offsite` remote again: storage `crypt`, remote `gdrive:nas-backups`,
+   `filename_encryption` **off**, `directory_name_encryption` **false**, then `y` to type in the
    **password** and `y` to type in the **salt**, both from the password manager.
 3. Download, extract and check, as on the NAS:
 

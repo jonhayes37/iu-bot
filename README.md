@@ -123,7 +123,8 @@ All Listen Game commands work in `#listen-game`.
 7. **Reveal.** IU counts the results down in the channel, one song every 15 seconds (with its YouTube embed) and the
    listener's commentary, then posts the round's points and the current standings, and announces
    the next listener. If the bot is restarted mid-reveal it picks up where it left off.
-8. **Finish.** After the last turn IU posts the final leaderboard and links to every round's playlist.
+8. **Finish.** After the last turn's points IU posts the final leaderboard (instead of the current standings) and
+   links to every round's playlist.
 
 **Scoring:** in a round with N songs, first place earns N points, second N-1, and so on down to 1.
 

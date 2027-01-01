@@ -9,7 +9,8 @@ reveal_step values:
     0                     nothing posted yet
     1                     the intro message is posted
     1 + k                 the k-th song reveal (worst rank first) is posted
-    1 + len(songs) + m    the m-th message of the round summary (the results, then the standings) is posted
+    1 + len(songs) + m    the m-th message of the round summary is posted (the results, then the standings; the
+                          last turn has no standings, since the final leaderboard follows)
     one more than that    the game-over messages are posted (only used after the last turn)
 """
 
@@ -113,7 +114,8 @@ def _build_round_summary(results: list[Submission], leaderboard: list[Standing],
     """
     The messages that end the round, each with who it may ping: the round's results, then the standings and
     the next listener. The results name (and ping) the players already, so the standings only ping the
-    next listener. Either part is split further if it doesn't fit in one message.
+    next listener. After the last turn (no next listener) there are only the results, because the final
+    leaderboard is posted right after them. Either part is split further if it doesn't fit in one message.
     """
     result_lines = ["🎉 **Round complete!**", "", "**Last Round's Results**"]
     for result in results:
@@ -121,6 +123,9 @@ def _build_round_summary(results: list[Submission], leaderboard: list[Standing],
             f"{get_ordinal(result.rank)}: <@{result.user_id}> - **{result.raw_title}** "
             f"({result.points_awarded} pts)"
         )
+    summary = [(text, None) for text in split_message("\n".join(result_lines))]
+    if not next_host_id:
+        return summary
 
     ranking_lines = ["**Current Ranking**"]
     if leaderboard:
@@ -128,14 +133,11 @@ def _build_round_summary(results: list[Submission], leaderboard: list[Standing],
             ranking_lines.append(f"{get_ordinal(index)} - <@{entry.user_id}> ({entry.score} pts)")
     else:
         ranking_lines.append("*Error fetching leaderboard.*")
-    if next_host_id:
-        ranking_lines += ["", f"The next listener is <@{next_host_id}>! Use `/listen-game-post-ruleset` "
-                              "when you are ready to begin."]
+    ranking_lines += ["", f"The next listener is <@{next_host_id}>! Use `/listen-game-post-ruleset` "
+                          "when you are ready to begin."]
 
-    only_next_host = discord.AllowedMentions(
-        everyone=False, roles=False, users=[discord.Object(next_host_id)] if next_host_id else False)
-    return [(text, None) for text in split_message("\n".join(result_lines))] + \
-        [(text, only_next_host) for text in split_message("\n".join(ranking_lines))]
+    only_next_host = discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(next_host_id)])
+    return summary + [(text, only_next_host) for text in split_message("\n".join(ranking_lines))]
 
 
 async def _post_game_over(channel: discord.TextChannel, game_id: int):

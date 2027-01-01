@@ -210,17 +210,24 @@ class TestResumingAReveal:
 class TestRevealOfTheLastTurn:
     """The last reveal also ends the game."""
 
-    async def test_posts_the_summary_without_a_next_listener_then_the_game_over_messages(self, channel):
+    async def test_posts_the_results_then_the_game_over_messages(self, channel):
         _, round_id = _final_turn()
 
         await _reveal(channel, round_id)
 
         texts = _texts(channel)
-        assert len(texts) == 6
-        assert texts[4].startswith("🏆 **Listen Game - Final Leaderboard** 🏆")
-        assert "**1st:** <@101> — 9 pts" in texts[4]
-        assert "The next listener" not in texts[3]
-        assert texts[5].startswith("🎶 **Here's all of the playlists from this game:**")
+        assert len(texts) == 5
+        assert texts[2].startswith("🎉 **Round complete!**")
+        assert texts[3].startswith("🏆 **Listen Game - Final Leaderboard** 🏆")
+        assert "**1st:** <@101> — 9 pts" in texts[3]
+        assert texts[4].startswith("🎶 **Here's all of the playlists from this game:**")
+
+    async def test_the_standings_are_only_shown_in_the_final_leaderboard(self, channel):
+        _, round_id = _final_turn()
+
+        await _reveal(channel, round_id)
+
+        assert not any("Current Ranking" in text or "The next listener" in text for text in _texts(channel))
 
     async def test_the_game_is_finished(self, channel):
         game_id, round_id = _final_turn()
@@ -236,8 +243,8 @@ class TestRevealOfTheLastTurn:
 
         await _reveal(channel, round_id)
 
-        # intro=1, one song=2, results=3, standings=4, game over=5
-        assert get_round_db(round_id).reveal_step == 5
+        # intro=1, one song=2, results=3, game over=4
+        assert get_round_db(round_id).reveal_step == 4
 
     async def test_every_rounds_playlist_is_listed(self, channel):
         _, round_id = _final_turn()
@@ -252,7 +259,7 @@ class TestRevealOfTheLastTurn:
 
     async def test_resuming_after_the_summary_still_posts_the_game_over_messages(self, channel):
         _, round_id = _final_turn()
-        set_reveal_step_db(round_id, 4)
+        set_reveal_step_db(round_id, 3)
 
         await _reveal(channel, round_id)
 
@@ -262,7 +269,7 @@ class TestRevealOfTheLastTurn:
 
     async def test_resuming_after_the_game_over_messages_does_not_repeat_them(self, channel):
         game_id, round_id = _final_turn()
-        set_reveal_step_db(round_id, 5)
+        set_reveal_step_db(round_id, 4)
 
         await _reveal(channel, round_id)
 
@@ -309,20 +316,20 @@ class TestRoundSummary:
             "**Current Ranking**\n1st - <@5> (9 pts)\n2nd - <@6> (8 pts)\n\n"
             "The next listener is <@7>! Use `/listen-game-post-ruleset` when you are ready to begin."]
 
-    def test_no_next_listener_after_the_last_turn(self):
-        assert self._texts(self.RESULTS, [Standing(5, 9)], next_host_id=None)[1] == \
-            "**Current Ranking**\n1st - <@5> (9 pts)"
+    def test_only_the_results_after_the_last_turn(self):
+        assert self._texts(self.RESULTS, [Standing(5, 9)], next_host_id=None) == [
+            "🎉 **Round complete!**\n\n"
+            "**Last Round's Results**\n1st: <@5> - **Song A** (9 pts)\n2nd: <@6> - **Song B** (8 pts)"]
 
     def test_an_empty_leaderboard_is_flagged(self):
-        assert "*Error fetching leaderboard.*" in self._texts(self.RESULTS, [], next_host_id=None)[1]
+        assert "*Error fetching leaderboard.*" in self._texts(self.RESULTS, [], next_host_id=7)[1]
 
-    @pytest.mark.parametrize("next_host_id, pinged", [(7, {"parse": [], "users": [7]}), (None, {"parse": []})])
-    def test_the_standings_ping_nobody_but_the_next_listener(self, next_host_id, pinged):
-        (_, results), (_, standings) = _build_round_summary(self.RESULTS, [Standing(5, 9)], next_host_id)
+    def test_the_standings_ping_nobody_but_the_next_listener(self):
+        (_, results), (_, standings) = _build_round_summary(self.RESULTS, [Standing(5, 9)], next_host_id=7)
 
         assert results is None                  # the default: the players named are pinged
         sent = standings.to_dict()
-        assert {"parse": sent["parse"]} | ({"users": sent["users"]} if sent.get("users") else {}) == pinged
+        assert (sent["parse"], sent["users"]) == ([], [7])
 
     def test_a_big_game_with_long_titles_still_fits_in_discords_messages(self):
         user_id = 123456789012345678
